@@ -21,6 +21,7 @@ export const LAYOUTS = {
   post: { top: 120 },
   chain: { top: 150 },
   ring: { top: 172 },
+  rows: { top: 128, below: 180 }, // two rows: spike stitches go into the lower one
 };
 
 export const targetX = (at) => W / 2 + at * S;
@@ -48,6 +49,7 @@ export function pose(kind, stitch, at = 0, opts = {}) {
   switch (kind) {
     case 'insert':
       if (f === 'ring') return { x: 176, y: top + 4, a };
+      if (f === 'rows') return { x: x - 2, y: LAYOUTS.rows.below + 8, a };
       return { x: x - 2, y: top + 8, a };
     case 'insert-approach': {
       const p = pose('insert', stitch, at);
@@ -76,37 +78,74 @@ export function anchorPoint(stitch, at) {
   const top = LAYOUTS[f].top;
   if (f === 'ring') return { x: W / 2, y: top + 2 };
   if (f === 'post') return { x: targetX(at), y: top + 64 };
+  if (f === 'rows') return { x: targetX(at), y: LAYOUTS.rows.below + 1 };
   return { x: targetX(at), y: top + 1 };
 }
 
 // ---------- foundations ----------
 
-export function rowFoundation(stitch, targets) {
-  const top = LAYOUTS[stitch.foundation].top;
-  const tall = stitch.foundation === 'post';
+/** Half of a stitch top: its front loop (nearer you) or its back loop. */
+export function halfLoop(x, top, which, cls = 'top target') {
+  return `<path class="${cls}" d="M${r(x - 20)},${top} A20,7 0 0 ${which === 'back' ? 1 : 0} ${r(x + 20)},${top}"/>`;
+}
+
+/**
+ * A row of stitches seen from the front. `aim` says what is highlighted on a
+ * post-stitch foundation: the post ('around') or the top ('insert').
+ */
+export function rowFoundation(stitch, targets, aim = 'around') {
+  const f = stitch.foundation;
+  if (f === 'rows') return rowsFoundation(targets);
+  const top = LAYOUTS[f].top;
+  const tall = f === 'post';
   let s = '';
   for (let i = -2; i <= 2; i++) {
     const x = targetX(i);
     const isT = targets.includes(i);
     const postH = tall ? POST_H : 64;
-    s += `<rect class="post${isT && tall ? ' target' : ''}" x="${x - 8}" y="${top + 6}" width="16" height="${postH}" rx="7"/>`;
-    s += `<ellipse class="top${isT && !tall ? ' target' : ''}" cx="${x}" cy="${top}" rx="20" ry="7"/>`;
+    const topT = isT && (!tall || aim === 'insert') && !stitch.loopOnly;
+    s += `<rect class="post${isT && tall && aim !== 'insert' ? ' target' : ''}" x="${x - 8}" y="${top + 6}" width="16" height="${postH}" rx="7"/>`;
+    s += `<ellipse class="top${topT ? ' target' : ''}" cx="${x}" cy="${top}" rx="20" ry="7"/>`;
+    if (isT && stitch.loopOnly) s += halfLoop(x, top, stitch.loopOnly);
+  }
+  return s;
+}
+
+/** Two rows, for spike stitches: the hook goes into the lower row. */
+function rowsFoundation(targets) {
+  const { top, below } = LAYOUTS.rows;
+  let s = '';
+  for (let i = -2; i <= 2; i++) {
+    const x = targetX(i);
+    s += `<rect class="post" x="${x - 8}" y="${below + 6}" width="16" height="56" rx="7"/>`;
+    s += `<ellipse class="top${targets.includes(i) ? ' target' : ''}" cx="${x}" cy="${below}" rx="20" ry="7"/>`;
+  }
+  for (let i = -2; i <= 2; i++) {
+    const x = targetX(i);
+    s += `<rect class="post upper" x="${x - 8}" y="${top + 6}" width="16" height="${below - top - 14}" rx="7"/>`;
+    s += `<ellipse class="top" cx="${x}" cy="${top}" rx="20" ry="7"/>`;
   }
   return s;
 }
 
 /** The front strand of a stitch top, drawn over the hook so it looks inserted. */
 export function rowFront(stitch, at) {
-  const x = targetX(at);
-  const top = LAYOUTS[stitch.foundation].top;
-  return `<path class="top target" d="M${x - 20},${top} A20,7 0 0 0 ${x + 20},${top}"/>`;
+  const f = stitch.foundation;
+  const top = f === 'rows' ? LAYOUTS.rows.below : LAYOUTS[f].top;
+  return halfLoop(targetX(at), top, 'front');
 }
 
 export const postFront = (at) =>
   `<rect class="post target" x="${targetX(at) - 8}" y="${LAYOUTS.post.top + 6}" width="16" height="${POST_H}" rx="7"/>`;
 
-/** made: chains made so far; shift: 0..1 slide one link to the left. */
-export function chainFoundation(made, shift = 0) {
+/** Where the k-th chain from the hook sits in a foundation chain. */
+export const chainLinkPos = (k) => ({ x: 210 - k * 24, y: LAYOUTS.chain.top });
+
+/**
+ * made: chains made so far; shift: 0..1 slide one link to the left.
+ * base: extra links made at the bottom of foundation stitches (fsc).
+ */
+export function chainFoundation(made, shift = 0, base = []) {
   const y = LAYOUTS.chain.top;
   const x0 = 210 - shift * 24;
   let s = '';
@@ -115,6 +154,7 @@ export function chainFoundation(made, shift = 0) {
   for (let k = made - 1; k >= 0; k--) {
     s += `<ellipse class="chainlink" cx="${r(x0 - k * 24)}" cy="${y}" rx="12" ry="6.5"/>`;
   }
+  for (const p of base) s += `<ellipse class="chainlink" cx="${r(p.x)}" cy="${r(p.y)}" rx="12" ry="6.5"/>`;
   return s;
 }
 
@@ -201,16 +241,22 @@ export function builtMarkup(before, after, k) {
   }).join('');
 }
 
-/** Chains worked in the air (V-stitch spaces, picots), stacked up from airBase. */
+/**
+ * Chains worked in the air, from airBase: stacked upward (V-stitch spaces,
+ * picots), or lying sideways when the stitch has airDx (moss, crocodile).
+ */
 export function airLinkPos(st, k) {
+  if (st.airDx) return { x: st.airBase.x + st.airDx + k * 32, y: st.airBase.y + 2 };
   return { x: st.airBase.x + 2, y: st.airBase.y - 10 - k * 15 };
 }
+export const airLinkShape = (st) => (st.airDx ? { rx: 16, ry: 5.5 } : { rx: 5.5, ry: 8.5 });
 export function airMarkup(st, count, op = 1) {
   if (!count || op <= 0.01) return '';
+  const { rx, ry } = airLinkShape(st);
   let s = '';
   for (let k = 0; k < count; k++) {
     const p = airLinkPos(st, k);
-    s += `<ellipse class="airlink" cx="${r(p.x)}" cy="${r(p.y)}" rx="5.5" ry="8.5"/>`;
+    s += `<ellipse class="airlink" cx="${r(p.x)}" cy="${r(p.y)}" rx="${rx}" ry="${ry}"/>`;
   }
   return `<g opacity="${r(op)}">${s}</g>`;
 }

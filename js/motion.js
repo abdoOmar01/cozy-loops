@@ -26,6 +26,8 @@ function initialState(stitch) {
     completions: 0,
     air: 0, // chains made in the air
     airBase: null,
+    airDx: stitch.airDx || 0, // > 0: air chains lie sideways
+    baseLinks: [], // chains at the bottom of foundation stitches (fsc)
     made: 0, // chains in a foundation chain
     ringSc: 0,
     ringClosed: false,
@@ -39,7 +41,12 @@ function initialState(stitch) {
   };
 }
 
-const cloneState = (s) => ({ ...s, anchors: [...s.anchors], built: s.built.map((b) => ({ ...b })) });
+const cloneState = (s) => ({
+  ...s,
+  anchors: [...s.anchors],
+  built: s.built.map((b) => ({ ...b })),
+  baseLinks: [...s.baseLinks],
+});
 
 function insertTarget(stitch, st, step, at) {
   const a = G.HOOK_ANGLE;
@@ -52,8 +59,25 @@ function insertTarget(stitch, st, step, at) {
     const P = G.airLinkPos(st, 0);
     return { pose: tip(P, 3), anchor: P, front: G.pointFront(P, 7) };
   }
-  if (stitch.foundation === 'ring') return { pose: G.pose('insert', stitch), anchor: G.anchorPoint(stitch, at), front: G.ringFront() };
-  return { pose: G.pose('insert', stitch, at), anchor: G.anchorPoint(stitch, at), front: G.rowFront(stitch, at) };
+  const f = stitch.foundation;
+  if (step.into === 'link') {
+    // a foundation stitch: into a chain, or into the chain at the bottom of the last stitch
+    const P = st.baseLinks.at(-1) || G.chainLinkPos(step.link || 0);
+    return { pose: tip(P, 3), anchor: P, front: G.pointFront(P, 12) };
+  }
+  if (f === 'ring') return { pose: G.pose('insert', stitch), anchor: G.anchorPoint(stitch, at), front: G.ringFront() };
+  const x = G.targetX(at);
+  const top = G.LAYOUTS[f].top;
+  if (stitch.loopOnly === 'front') {
+    // under the front loop only: the tip comes out between the two loops
+    return { pose: { x: x - 2, y: top + 3, a }, anchor: { x, y: top + 5 }, front: G.halfLoop(x, top, 'front') };
+  }
+  if (stitch.loopOnly === 'back') {
+    return { pose: { x: x - 2, y: top - 1, a }, anchor: { x, y: top - 4 }, front: G.halfLoop(x, top, 'back') };
+  }
+  // on the post foundation, a plain insert goes into the top of the stitch
+  const anchor = f === 'post' ? { x, y: top + 1 } : G.anchorPoint(stitch, at);
+  return { pose: G.pose('insert', stitch, at), anchor, front: G.rowFront(stitch, at) };
 }
 
 /** The finished stitch made from `anchors`, leaning by the stitch's fan angle. */
@@ -63,15 +87,16 @@ function builtFor(stitch, st, anchors) {
     const b = st.airBase;
     return { kind, anchors: [b], top: { x: b.x + 2, y: b.y - 20 } };
   }
-  const h = stitch.facts.height ?? 1;
+  const h = (stitch.heights || [])[st.completions] ?? stitch.builtH ?? stitch.facts.height ?? 1;
   const len = h * 15 + 4;
   const ang = (((stitch.fan || [])[st.completions] ?? 0) * Math.PI) / 180;
   const base = anchors.length > 1
     ? { x: anchors.reduce((s, p) => s + p.x, 0) / anchors.length, y: Math.max(...anchors.map((p) => p.y)) }
     : anchors[0];
-  const top = stitch.foundation === 'post'
-    ? { x: base.x, y: G.LAYOUTS.post.top - len + 10 }
-    : { x: base.x + Math.sin(ang) * len, y: base.y - Math.cos(ang) * len };
+  let top = { x: base.x + Math.sin(ang) * len, y: base.y - Math.cos(ang) * len };
+  // post stitches stand level with the row; spikes reach up to the row above
+  if (stitch.foundation === 'post' && !ang) top = { x: base.x, y: G.LAYOUTS.post.top - len + 10 };
+  if (stitch.foundation === 'rows') top = { x: base.x, y: G.LAYOUTS.rows.top - len + 3 };
   return { kind, anchors: anchors.map((p) => ({ ...p })), top };
 }
 
@@ -80,7 +105,12 @@ function advance(stitch, pre, fr) {
   const s = fr.step;
   const at = fr.at;
   const f = stitch.foundation;
-  const rest = (opts) => G.pose('rest', stitch, at, opts);
+  const rest = (opts) => {
+    // foundation stitches: once the hook is working stitches, it rests above them
+    const p = f === 'chain' && (st.anchors[0] || st.built.at(-1)?.anchors[0]);
+    if (p) return { x: p.x + 4, y: 96, a: G.HOOK_ANGLE };
+    return G.pose('rest', stitch, at, opts);
+  };
   st.loops = fr.after;
 
   switch (s.a) {
@@ -120,9 +150,12 @@ function advance(stitch, pre, fr) {
     }
     case 'draw':
     case 'yo-through':
-      st.pose = rest();
-      if (f === 'chain') {
+      if (f === 'chain' && !pre.anchors.length) {
         st.made += 1;
+      } else if (f === 'chain' && fr.after > 1) {
+        // fsc: chain 1 makes the chain at the bottom of the stitch
+        const last = st.baseLinks.at(-1) || pre.anchors[0];
+        st.baseLinks.push({ x: last.x - 24, y: G.LAYOUTS.chain.top });
       } else if (fr.after === 1 && pre.anchors.length) {
         if (f === 'ring') {
           if (s.n === 2) st.ringSc = Math.min(6, st.ringSc + 1);
@@ -139,6 +172,7 @@ function advance(stitch, pre, fr) {
         }
         st.air += 1;
       }
+      st.pose = rest();
       break;
     case 'drop': {
       const p = G.toWorld(pre.pose, X0, 0);
@@ -197,8 +231,10 @@ function build(stitch, fr, o) {
   const held = o.held !== undefined ? o.held : pre.held;
   if (held) sc.free.push({ x: held.x, y: held.y, a: held.a, rx: 7, ry: 17, kind: 'new' });
 
+  const k = o.builtK ?? 0;
   if (f === 'chain') {
-    sc.found = G.chainFoundation(o.made ?? pre.made, o.shift || 0);
+    sc.found = G.chainFoundation(o.made ?? pre.made, o.shift || 0, pre.baseLinks)
+      + G.builtMarkup(pre.built, k > 0 ? post.built : pre.built, k);
   } else if (f === 'ring') {
     sc.found = G.ringFoundation({
       radius: o.radius ?? (pre.ringClosed ? 10 : 36),
@@ -208,10 +244,9 @@ function build(stitch, fr, o) {
       highlight: !!o.highlight,
     });
   } else {
-    const k = o.builtK ?? 0;
     const targets = o.targets ?? [fr.at];
-    const airOp = post.air < pre.air ? 1 - (o.builtK ?? 0) : 1;
-    sc.found = G.rowFoundation(stitch, targets)
+    const airOp = post.air < pre.air ? 1 - k : 1;
+    sc.found = G.rowFoundation(stitch, targets, fr.aim)
       + G.builtMarkup(pre.built, k > 0 ? post.built : pre.built, k)
       + G.airMarkup(pre, pre.air, airOp);
   }
@@ -321,12 +356,15 @@ function pullThrough(stitch, fr, t, { n, hasYo }) {
   const tipW = G.toWorld(pose, 0, 0);
   let target = pre.anchors.at(-1) || G.anchorPoint(stitch, fr.at);
   let morph = null;
-  if (f === 'chain') {
-    target = { x: 210, y: G.LAYOUTS.chain.top };
+  if (f === 'chain' && !pre.anchors.length) {
+    target = G.chainLinkPos(0);
+    morph = { rx: 12, ry: 6.5, a: 0, shift: true };
+  } else if (post.baseLinks.length > pre.baseLinks.length) {
+    target = post.baseLinks.at(-1);
     morph = { rx: 12, ry: 6.5, a: 0 };
   } else if (post.air > pre.air) {
     target = G.airLinkPos(post, post.air - 1);
-    morph = { rx: 5.5, ry: 8.5, a: 0 };
+    morph = { ...G.airLinkShape(post), a: 0 };
   }
 
   const others = hasYo ? pre.loops : pre.loops - 1;
@@ -345,7 +383,7 @@ function pullThrough(stitch, fr, t, { n, hasYo }) {
         const pt = lerpPt(tipW, target, dq);
         if (morph) {
           free.push({ ...pt, a: lerp(pose.a, morph.a, dq), rx: lerp(6, morph.rx, dq), ry: lerp(14, morph.ry, dq), kind: 'new' });
-          shift = dq;
+          if (morph.shift) shift = dq;
         } else if (dq < 1) {
           free.push({ ...pt, a: pose.a, rx: 6 * (1 - dq * 0.5), ry: 14 * (1 - dq * 0.5), op: 1 - dq, kind: 'through' });
         }
@@ -532,6 +570,28 @@ export function prepare(stitch) {
   const done = { step: { a: 'done' }, index: stitch.steps.length, before: 1, after: 1, at: frames.at(-1)?.at || 0 };
   annotate(done);
   frames.push(done);
+  markAims(frames);
   return frames;
+}
+
+/**
+ * On the post foundation a step may be headed around a post or into a top.
+ * Each frame gets `aim`: how the stitch it belongs to goes in (the insert
+ * since the last finished stitch, or else the next one).
+ */
+function markAims(frames) {
+  const flat = frames.flatMap((fr) => fr.sub || [fr]);
+  const kind = (fr) => (fr.step.a === 'around' ? 'around' : fr.step.a === 'insert' ? 'insert' : null);
+  let next = null;
+  for (let i = flat.length - 1; i >= 0; i--) {
+    next = kind(flat[i]) || next;
+    flat[i].aim = next;
+  }
+  let cur = null;
+  for (const fr of flat) {
+    cur = kind(fr) || cur;
+    if (cur) fr.aim = cur;
+    if (fr.pre.anchors.length && !fr.post.anchors.length) cur = null;
+  }
 }
 

@@ -118,6 +118,33 @@ const GLYPHS = {
     return s;
   },
   crab: () => line(0, -15, 0, -1) + line(-7, -8, 7, -8) + `<path d="M-9,-21 q4.5,-5 9,0 t9,0" fill="none"/>`,
+  // sc with a small arc below: a U for the front loop, an upside-down U for the back loop
+  flo: () => line(0, -20, 0, -7) + line(-7, -13.5, 7, -13.5) + `<path d="M-7,-3 Q0,9 7,-3" fill="none"/>`,
+  blo: () => line(0, -20, 0, -7) + line(-7, -13.5, 7, -13.5) + `<path d="M-7,5 Q0,-7 7,5" fill="none"/>`,
+  // sc whose stem reaches down into the row below
+  spike: () => line(0, -36, 0, 6) + line(-7, -29, 7, -29) + `<circle cx="0" cy="6" r="2.4" fill="currentColor"/>`,
+  // a chain with a sc standing on it
+  fsc: () => `<ellipse cx="0" cy="-6" rx="10" ry="5"/>` + line(0, -27, 0, -13) + line(-7, -20, 7, -20),
+  hdc2tog: () => line(-11, 0, 0, -32) + line(11, 0, 0, -32) + line(-7, -32, 7, -32),
+  moss: () => line(-20, -15, -20, -1) + line(-27, -8, -13, -8)
+    + `<ellipse cx="0" cy="-8" rx="8" ry="4"/>`
+    + line(20, -15, 20, -1) + line(13, -8, 27, -8),
+  waffle: () => `<g transform="translate(-19 0) scale(.85)">${GLYPHS.post({ side: 'front' })}</g>`
+    + `<g transform="translate(4 0) scale(.85)">${tall(3, 1)}</g>`
+    + `<g transform="translate(22 0) scale(.85)">${tall(3, 1)}</g>`,
+  alpine: () => `<g transform="translate(-11 0)">${GLYPHS.post({ side: 'front' })}</g>` + line(14, -15, 14, -1) + line(7, -8, 21, -8),
+  star: () => [-22, -11, 0, 11, 22].map((x) => line(x, x === -22 || x === 22 ? -3 : 0, 0, -28)).join('')
+    + `<ellipse cx="0" cy="-34" rx="6.5" ry="3.5"/>`,
+  crocodile: () => {
+    // a V-stitch with 5 dc fanned around each post, making a scale
+    let s = line(0, 0, -8, -30) + line(0, 0, 8, -30);
+    const mini = `${line(0, 4, 0, -19)}${line(-4, -19, 4, -19)}`;
+    [-25, -55, -85, -115, -145].forEach((a) => {
+      s += `<g transform="translate(-8 -30) rotate(${a})">${mini}</g>`;
+      s += `<g transform="translate(8 -30) rotate(${-a})">${mini}</g>`;
+    });
+    return s;
+  },
   ring: () => {
     let s = `<circle cx="0" cy="-20" r="11"/>` + `<path d="M8,-12 Q16,-4 22,0" fill="none"/>`;
     for (let i = 0; i < 6; i++) {

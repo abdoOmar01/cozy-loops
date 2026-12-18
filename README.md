@@ -7,7 +7,7 @@ A crochet stitch guide you can install on your Android phone. For each stitch it
 - **stitch facts**: height in chains, turning chain, yarn overs, most loops on the hook, and how the stitch count changes
 - **US and UK terms**, switched with the toggle at the top (your choice is remembered)
 
-It includes 23 stitches: chain, slip stitch, single, half double, double, treble and double treble crochet, magic ring, sc increase, sc and dc decreases, front and back post double crochet, crossed double crochet, puff, bobble, popcorn, cluster, butterfly, shell, V-stitch, picot and crab stitch.
+It includes 33 stitches: chain, slip stitch, single, half double, double, treble and double treble crochet, front loop only and back loop only sc, spike stitch, foundation single crochet, magic ring, sc increase, sc, hdc and dc decreases, front and back post double crochet, moss (linen) stitch, waffle, alpine, star, crocodile, crossed double crochet, puff, bobble, popcorn, cluster, butterfly, shell, V-stitch, picot and crab stitch.
 
 It is a Progressive Web App written in plain HTML, CSS and JavaScript, with no build step and no dependencies. After the first visit it works offline.
 

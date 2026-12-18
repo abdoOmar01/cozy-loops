@@ -14,12 +14,16 @@
 //   draw              draw the yarn (already over the hook) through n loops
 //   yo-through        yarn over and pull through n loops
 //   repeat            repeat the previous `back` steps `times` more times
+//                     (or `len` steps from `from`); `atStep` moves each repeat along
+//   drop / grab       take the hook out of the loop, and pick it up again (popcorn)
+//   strand            a loose chain strand over a gap (butterfly)
 //   ring-wrap / ring-close   magic ring only
 
 export const CATEGORIES = [
   { id: 'basics', label: 'Basics' },
   { id: 'tall', label: 'Tall stitches' },
-  { id: 'start', label: 'Starting rounds' },
+  { id: 'loops', label: 'Loops & spikes' },
+  { id: 'start', label: 'Foundations & rounds' },
   { id: 'shaping', label: 'Increases & decreases' },
   { id: 'texture', label: 'Texture & clusters' },
   { id: 'lace', label: 'Lace & edgings' },
@@ -208,6 +212,115 @@ const ALL = [
     ],
   },
   {
+    id: 'flo',
+    cat: 'loops',
+    us: { name: 'Front loop only sc', abbr: 'sc FLO' },
+    uk: { name: 'Front loop only dc', abbr: 'dc FLO' },
+    symbol: { kind: 'flo' },
+    foundation: 'row',
+    loopOnly: 'front',
+    startLoops: 1,
+    summary: 'A {sc} worked under just the front loop of the stitch, the half of the V nearest you. The unused back loop is left as a line, and the fabric gets stretchier.',
+    facts: {
+      height: 1,
+      turningChain: 'ch 1 (does not count as a stitch)',
+      yoBefore: 0,
+      countChange: null,
+    },
+    steps: [
+      { a: 'insert', cap: 'Insert your hook under the front loop only of the next stitch (the loop nearest you).' },
+      { a: 'pull-up', cap: 'Yarn over and pull up a loop.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through both loops on your hook.' },
+    ],
+    tips: [
+      'The back loops left behind make a neat ledge. Later you can work into them to add a ruffle or a new layer.',
+      'Any stitch can be worked in the front loop only. Patterns write it as FLO.',
+    ],
+  },
+  {
+    id: 'blo',
+    cat: 'loops',
+    us: { name: 'Back loop only sc', abbr: 'sc BLO' },
+    uk: { name: 'Back loop only dc', abbr: 'dc BLO' },
+    symbol: { kind: 'blo' },
+    foundation: 'row',
+    loopOnly: 'back',
+    startLoops: 1,
+    summary: 'A {sc} worked under just the back loop of the stitch. The front loop stays on the surface as a ridge, so rows of it look ribbed, like knitting.',
+    facts: {
+      height: 1,
+      turningChain: 'ch 1 (does not count as a stitch)',
+      yoBefore: 0,
+      countChange: null,
+    },
+    steps: [
+      { a: 'insert', cap: 'Insert your hook under the back loop only of the next stitch (the loop farther from you).' },
+      { a: 'pull-up', cap: 'Yarn over and pull up a loop.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through both loops on your hook.' },
+    ],
+    tips: [
+      'Work every row in the back loop only for stretchy ribbing, great for hat brims and cuffs (turn the piece sideways).',
+      'In amigurumi, one round of BLO makes a sharp corner, like the base of a cup.',
+    ],
+  },
+  {
+    id: 'spike',
+    cat: 'loops',
+    us: { name: 'Spike stitch', abbr: 'spike sc' },
+    uk: { name: 'Spike stitch', abbr: 'spike dc' },
+    symbol: { kind: 'spike' },
+    foundation: 'rows',
+    startLoops: 1,
+    summary: 'A {sc} worked into a stitch one or more rows below, so a long “spike” of yarn wraps over the row in front. In a second colour it makes bold stripes and zigzags.',
+    facts: {
+      height: 1,
+      heightNote: null,
+      turningChain: 'ch 1 (does not count as a stitch)',
+      yoBefore: 0,
+      countChange: 'Counts as 1 stitch (skip the stitch behind it)',
+    },
+    steps: [
+      { a: 'insert', cap: 'Insert your hook into the stitch one row below the next stitch.' },
+      { a: 'pull-up', long: true, cap: 'Yarn over and pull up a loop all the way up to the height of the current row. Don’t pull it tight.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through both loops. The long spike covers the stitch above it.' },
+    ],
+    tips: [
+      'Keep the pulled-up loop long and loose, or the fabric will pucker.',
+      'Go down 1, 2, 3, 2, 1 rows across a row to make a classic spike zigzag.',
+    ],
+  },
+  {
+    id: 'fsc',
+    cat: 'start',
+    us: { name: 'Foundation single crochet', abbr: 'fsc' },
+    uk: { name: 'Foundation double crochet', abbr: 'fdc' },
+    symbol: { kind: 'fsc' },
+    foundation: 'chain',
+    startLoops: 0,
+    summary: 'Makes the starting chain and the first row of {sc} at the same time. The edge is stretchier than a chain, and there is no chain to count.',
+    facts: {
+      height: 1,
+      turningChain: 'Starts with ch 2',
+      yoBefore: 0,
+      countChange: 'Each one makes its own chain and stitch: 1 fsc = 1 stitch',
+    },
+    steps: [
+      { a: 'slipknot', cap: 'Make a slip knot and put it on your hook.' },
+      { a: 'yo', cap: 'Yarn over.' },
+      { a: 'draw', n: 1, cap: 'Draw it through the loop: chain 1.' },
+      { a: 'repeat', back: 2, times: 1, cap: 'Chain 1 more, for 2 chains.' },
+      { a: 'insert', into: 'link', link: 1, cap: 'Insert your hook into the 2nd chain from the hook.' },
+      { a: 'pull-up', cap: 'Yarn over and pull up a loop (2 loops on your hook).' },
+      { a: 'yo-through', n: 1, cap: 'Yarn over and pull through 1 loop only. This makes the chain at the bottom of the stitch.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through both loops. One fsc done!' },
+      { a: 'repeat', from: 4, len: 4, times: 1, cap: 'For the next one, insert your hook into the chain at the bottom of the stitch you just made, then repeat steps 6–8.' },
+    ],
+    tips: [
+      'Pinch the base chain between your fingers as you go so you can always find it for the next stitch.',
+      'The same idea makes foundation {hdc} and {dc}: just add a yarn over before inserting the hook.',
+    ],
+  },
+  {
     id: 'ring',
     cat: 'start',
     us: { name: 'Magic ring', abbr: 'MR' },
@@ -295,6 +408,34 @@ const ALL = [
     ],
   },
   {
+    id: 'hdc2tog',
+    cat: 'shaping',
+    us: { name: 'Half double crochet decrease', abbr: 'hdc2tog' },
+    uk: { name: 'Half treble crochet decrease', abbr: 'htr2tog' },
+    symbol: { kind: 'hdc2tog' },
+    foundation: 'row',
+    startLoops: 1,
+    summary: 'Two {hdc} started in two stitches and finished together. It turns 2 stitches into 1 in {hdc} fabric.',
+    facts: {
+      height: 2,
+      turningChain: 'ch 2 (usually does not count as a stitch)',
+      yoBefore: 1,
+      countChange: '−1 stitch (2 stitches become 1)',
+    },
+    steps: [
+      { a: 'yo', cap: 'Yarn over.' },
+      { a: 'insert', cap: 'Insert your hook into the next stitch.' },
+      { a: 'pull-up', cap: 'Yarn over and pull up a loop (3 loops on your hook).' },
+      { a: 'yo', at: 1, cap: 'Yarn over again.' },
+      { a: 'insert', at: 1, cap: 'Insert your hook into the stitch after it.' },
+      { a: 'pull-up', at: 1, cap: 'Yarn over and pull up a loop (5 loops on your hook).' },
+      { a: 'yo-through', n: 5, at: 1, cap: 'Yarn over and pull through all 5 loops.' },
+    ],
+    tips: [
+      'If 5 loops feel tight, pull each loop up a little taller, about to the height of the stitch.',
+    ],
+  },
+  {
     id: 'fpdc',
     cat: 'texture',
     us: { name: 'Front post double crochet', abbr: 'FPdc' },
@@ -344,6 +485,167 @@ const ALL = [
     ],
     tips: [
       'A {bpdc} worked on a wrong-side row looks like a {fpdc} from the right side.',
+    ],
+  },
+  {
+    id: 'moss',
+    cat: 'texture',
+    us: { name: 'Moss stitch (linen stitch)', abbr: 'moss' },
+    uk: { name: 'Moss stitch (linen stitch)', abbr: 'moss' },
+    symbol: { kind: 'moss' },
+    foundation: 'row',
+    startLoops: 1,
+    airDx: 48,
+    summary: '{sc} and chain 1 in turn, skipping a stitch under each chain. Each row’s {sc} goes into the chain space below, making a flat, woven fabric.',
+    facts: {
+      height: 1,
+      turningChain: 'ch 1 (does not count as a stitch)',
+      yoBefore: 0,
+      countChange: 'Each ch 1 replaces the stitch it skips',
+    },
+    steps: [
+      { a: 'insert', at: -1, cap: 'Insert your hook into the next stitch (on later rows, into the chain-1 space).' },
+      { a: 'pull-up', at: -1, cap: 'Yarn over and pull up a loop.' },
+      { a: 'yo-through', n: 2, at: -1, cap: 'Yarn over and pull through both loops: one {sc}.' },
+      { a: 'yo-through', n: 1, cap: 'Chain 1. It lies over the next stitch, which you skip.' },
+      { a: 'insert', at: 1, cap: 'Skip a stitch and insert your hook into the one after it.' },
+      { a: 'pull-up', at: 1, cap: 'Yarn over and pull up a loop.' },
+      { a: 'yo-through', n: 2, at: 1, cap: 'Yarn over and pull through both loops. Keep going: *{sc}, ch 1, skip 1*.' },
+    ],
+    tips: [
+      'Start with an even number of chains. Row 1: {sc} in the 4th ch from hook, then *ch 1, skip 1, {sc} in the next*.',
+      'Change colours every 2 rows for a woven tweed look.',
+    ],
+  },
+  {
+    id: 'waffle',
+    cat: 'texture',
+    us: { name: 'Waffle stitch', abbr: 'waffle' },
+    uk: { name: 'Waffle stitch', abbr: 'waffle' },
+    symbol: { kind: 'waffle' },
+    foundation: 'post',
+    startLoops: 1,
+    summary: 'One {fpdc} then 2 {dc}, repeated. The front post stitches stand out in a grid of squares, making a thick, squishy fabric like a waffle.',
+    facts: {
+      height: 3,
+      turningChain: 'ch 2 (usually does not count as a stitch)',
+      yoBefore: 1,
+      countChange: 'Worked over a multiple of 3 stitches',
+    },
+    steps: [
+      { a: 'yo', at: -1, cap: 'Yarn over.' },
+      { a: 'around', side: 'front', at: -1, cap: 'Insert your hook from the front, around the post of the next stitch.' },
+      { a: 'pull-up', at: -1, cap: 'Yarn over and pull up a loop around the post.' },
+      { a: 'yo-through', n: 2, at: -1, cap: 'Yarn over and pull through 2 loops.' },
+      { a: 'yo-through', n: 2, at: -1, cap: 'Yarn over and pull through the last 2 loops: one {fpdc}.' },
+      { a: 'yo', cap: 'Yarn over.' },
+      { a: 'insert', cap: 'Insert your hook into the top of the next stitch, as for a normal {dc}.' },
+      { a: 'pull-up', cap: 'Yarn over and pull up a loop.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through 2 loops.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through the last 2 loops: one {dc}.' },
+      { a: 'repeat', back: 5, times: 1, atStep: 1, cap: 'Work a {dc} in the next stitch too. Repeat *1 {fpdc}, 2 {dc}* across the row.' },
+    ],
+    tips: [
+      'On the next row, work {dc} into the tops of the {fpdc} and {fpdc} around the 2 {dc}. The posts swap places and the squares appear.',
+      'Waffle stitch uses a lot of yarn, so it is perfect for warm blankets and dishcloths.',
+    ],
+  },
+  {
+    id: 'alpine',
+    cat: 'texture',
+    us: { name: 'Alpine stitch', abbr: 'alpine' },
+    uk: { name: 'Alpine stitch', abbr: 'alpine' },
+    symbol: { kind: 'alpine' },
+    foundation: 'post',
+    startLoops: 1,
+    heights: [3, 1],
+    summary: 'Short {sc} rows mixed with {fpdc} worked around the stitches two rows down. The long posts cross the fabric in staggered rows, like little mountains.',
+    facts: {
+      height: 1,
+      heightNote: null,
+      turningChain: 'ch 1 (does not count as a stitch)',
+      yoBefore: null,
+      countChange: 'Worked over an even number of stitches',
+    },
+    steps: [
+      { a: 'yo', cap: 'On a right-side row, yarn over.' },
+      { a: 'around', side: 'front', cap: 'Insert your hook from the front around the post of the {dc} two rows below.' },
+      { a: 'pull-up', cap: 'Yarn over and pull up a loop around the post.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through 2 loops.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through the last 2 loops: one {fpdc}.' },
+      { a: 'insert', at: 1, cap: 'Skip the stitch behind it and insert your hook into the top of the next stitch.' },
+      { a: 'pull-up', at: 1, cap: 'Yarn over and pull up a loop.' },
+      { a: 'yo-through', n: 2, at: 1, cap: 'Yarn over and pull through both loops: one {sc}. Repeat *{fpdc}, {sc}* across.' },
+    ],
+    tips: [
+      'A typical repeat is 4 rows: a {dc} row, a {sc} row, a row of *{fpdc}, {sc}*, and another {sc} row. On the next repeat, shift the {fpdc} over by one stitch.',
+      'Each wrong-side row is plain {sc}. That’s where the fabric gets its depth.',
+    ],
+  },
+  {
+    id: 'star',
+    cat: 'texture',
+    us: { name: 'Star stitch', abbr: 'star' },
+    uk: { name: 'Star stitch', abbr: 'star' },
+    symbol: { kind: 'star' },
+    foundation: 'row',
+    startLoops: 1,
+    summary: 'Loops pulled up from 5 points and closed together, then a chain to make the star’s “eye”. The fabric is thick and textured, with rows of little stars.',
+    facts: {
+      height: 2,
+      turningChain: 'ch 3 (the first star is worked into it)',
+      yoBefore: 0,
+      countChange: 'Each star covers 2 stitches',
+    },
+    steps: [
+      { a: 'insert', at: -1, cap: 'Insert your hook into the first point (on later stars, the eye of the star before).' },
+      { a: 'pull-up', at: -1, cap: 'Yarn over and pull up a loop. Keep it on your hook.' },
+      { a: 'repeat', back: 2, times: 4, atStep: 0.5, cap: 'Pull up a loop in each of the next 4 points: the side of the last star, the same stitch, and the next 2 stitches. 6 loops on your hook.' },
+      { a: 'yo-through', n: 6, at: 1, cap: 'Yarn over and pull through all 6 loops. The points draw together.' },
+      { a: 'yo-through', n: 1, cap: 'Chain 1 to close the star. This chain is its eye, where the next star begins.' },
+    ],
+    tips: [
+      'Pull every loop up to the same height so the stars come out even.',
+      'Work the wrong-side rows in {hdc}, 2 into each star’s eye, to keep the stars lined up.',
+    ],
+  },
+  {
+    id: 'crocodile',
+    cat: 'texture',
+    us: { name: 'Crocodile stitch', abbr: 'croc' },
+    uk: { name: 'Crocodile stitch', abbr: 'croc' },
+    symbol: { kind: 'crocodile' },
+    foundation: 'post',
+    startLoops: 1,
+    builtH: 2.5,
+    airDx: 28,
+    fan: [-100, -118, -136, -154, -172, 172, 154, 136, 118, 100],
+    summary: '5 {dc} down one post of a V-stitch, ch 1, then 5 {dc} up the other post. The stitches fan out into an overlapping scale, like crocodile skin or dragon scales.',
+    facts: {
+      height: null,
+      heightNote: 'Worked over 2 rows: a row of V-stitches, then a row of scales',
+      turningChain: 'ch 3 (counts as the first {dc})',
+      yoBefore: 1,
+      countChange: '10 {dc} around the posts of 1 V-stitch',
+    },
+    steps: [
+      { a: 'yo', cap: 'On a row of V-stitches, yarn over.' },
+      { a: 'around', side: 'front', cap: 'Insert your hook from the front around the left post of the V.' },
+      { a: 'pull-up', cap: 'Yarn over and pull up a loop around the post.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through 2 loops.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through the last 2 loops: one {dc} around the post.' },
+      { a: 'repeat', back: 5, times: 4, cap: 'Work 4 more {dc} around the same post, moving down it, for 5 in all.' },
+      { a: 'yo-through', n: 1, at: 0.5, cap: 'Chain 1. This is the point at the bottom of the scale.' },
+      { a: 'yo', at: 1, cap: 'Yarn over.' },
+      { a: 'around', side: 'front', at: 1, cap: 'Insert your hook around the right post of the V, from the front.' },
+      { a: 'pull-up', at: 1, cap: 'Yarn over and pull up a loop around the post.' },
+      { a: 'yo-through', n: 2, at: 1, cap: 'Yarn over and pull through 2 loops.' },
+      { a: 'yo-through', n: 2, at: 1, cap: 'Yarn over and pull through the last 2 loops.' },
+      { a: 'repeat', back: 5, times: 4, cap: 'Work 4 more {dc} up this post, for 5 in all. The scale is done!' },
+    ],
+    tips: [
+      'Turn the work so the post you’re on points sideways. Working around it is much easier that way.',
+      'Between scales, {slst} into the middle of the next V-stitch. Scales on the next row sit in the gaps, so they overlap like real scales.',
     ],
   },
   {
@@ -724,7 +1026,10 @@ export function simulate(stitch) {
       const before = loops;
       const group = repeatGroup(stitch, i);
       const sub = [];
-      for (let t = 0; t < st.times; t++) group.forEach((g) => apply(g, sub, i));
+      for (let t = 0; t < st.times; t++) {
+        // atStep moves each repetition along the row (star points, waffle stitches)
+        group.forEach((g) => apply(st.atStep ? { ...g, at: (g.at || 0) + (t + 1) * st.atStep } : g, sub, i));
+      }
       frames.push({ step: st, index: i, before, after: loops, at: sub.at(-1).at, sub, groupLen: group.length });
     } else {
       apply(st, frames, i);
