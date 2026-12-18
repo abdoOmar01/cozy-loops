@@ -64,6 +64,60 @@ const GLYPHS = {
     const lens = (w) => `<path d="M0,0 C${-w},${top * 0.3} ${-w},${top * 0.7} 0,${top} C${w},${top * 0.7} ${w},${top * 0.3} 0,0 Z" fill="none"/>`;
     return lens(16) + lens(8) + line(0, 0, 0, top) + `<ellipse cx="0" cy="${top - 5}" rx="7" ry="3.5"/>`;
   },
+  dc2tog: () => {
+    const top = -3 * U;
+    let s = line(-7, top, 7, top);
+    [-1, 1].forEach((d) => {
+      s += line(d * 11, 0, 0, top);
+      s += line(d * 5.5 - 5, top / 2 + 3, d * 5.5 + 5, top / 2 - 3);
+    });
+    return s;
+  },
+  crossed: () => {
+    // two dc leaning across each other; the second is drawn in front
+    const top = -3 * U;
+    let s = '';
+    [[12, -12], [-12, 12]].forEach(([b, t]) => {
+      s += line(b, 0, t, top) + line(t - 6, top, t + 6, top);
+      const mx = (b + t) / 2;
+      s += line(mx - 5, top / 2 + 3, mx + 5, top / 2 - 3);
+    });
+    return s;
+  },
+  popcorn: () => {
+    const tops = [-24, -12, 0, 12, 24].map((a) => rot(a, tall(3, 1, { bar: 4 })));
+    // the closed cap that pulls the tops together
+    return tops.join('') + `<path d="M-21,-41 Q0,-62 21,-41" fill="none"/>`;
+  },
+  cluster: () => {
+    const top = -3 * U;
+    let s = line(-7, top, 7, top);
+    [-10, 0, 10].forEach((k) => {
+      s += `<path d="M0,0 Q${k * 2},${top / 2} 0,${top}" fill="none"/>`;
+      s += line(k - 4, top / 2 + 3, k + 4, top / 2 - 3);
+    });
+    return s;
+  },
+  butterfly: () => {
+    let s = '';
+    for (let k = 0; k < 3; k++) {
+      const y = -6 - k * 6;
+      s += `<path d="M-32,${-3 - k * 3} Q-14,${y - 6} 0,-12 Q14,${y - 6} 32,${-3 - k * 3}" fill="none"/>`;
+    }
+    return s + line(0, -22, 0, -2) + line(-6, -12, 6, -12);
+  },
+  vst: () => rot(-18, tall(3, 1, { bar: 5 })) + rot(18, tall(3, 1, { bar: 5 })) + `<ellipse cx="0" cy="-48" rx="7" ry="3.5"/>`,
+  picot: () => {
+    let s = `<circle cx="0" cy="-3" r="3.5" fill="currentColor"/>`;
+    [-150, -90, -30].forEach((deg) => {
+      const a = (deg * Math.PI) / 180;
+      const cx = Math.cos(a) * 9;
+      const cy = -16 + Math.sin(a) * 9;
+      s += `<ellipse cx="${r(cx)}" cy="${r(cy)}" rx="6" ry="3.5" transform="rotate(${deg + 90} ${r(cx)} ${r(cy)})"/>`;
+    });
+    return s;
+  },
+  crab: () => line(0, -15, 0, -1) + line(-7, -8, 7, -8) + `<path d="M-9,-21 q4.5,-5 9,0 t9,0" fill="none"/>`,
   ring: () => {
     let s = `<circle cx="0" cy="-20" r="11"/>` + `<path d="M8,-12 Q16,-4 22,0" fill="none"/>`;
     for (let i = 0; i < 6; i++) {

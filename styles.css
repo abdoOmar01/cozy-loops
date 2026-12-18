@@ -197,45 +197,56 @@ main { outline: none; max-width: 860px; margin: 0 auto; padding: 8px 16px 48px; 
 .key-item .sym { width: 100%; height: 84px; color: var(--accent); }
 .key-name { font-weight: 700; font-size: .85rem; line-height: 1.25; }
 
-/* ---------- illustration (SVG) ---------- */
+/* ---------- illustration (SVG) ----------
+   The scene is redrawn every animation frame from js/scene.js, so nothing
+   here uses CSS animations: they would restart on every frame. */
+.stage { cursor: pointer; }
+.stage-hint { margin: 6px 0 0; text-align: center; font-size: .8rem; color: var(--muted); }
 .stage-svg .post { fill: var(--row); }
 .stage-svg .post.target { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2.5; }
 .stage-svg .top { fill: none; stroke: var(--row-line); stroke-width: 5; }
 .stage-svg .top.target { stroke: var(--accent); }
+.stage-svg .top.thin { stroke-width: 4; }
 .stage-svg .chainlink { fill: none; stroke: var(--row-line); stroke-width: 5; }
-.stage-svg .chainlink.new { stroke: var(--accent); animation: pop .5s ease; transform-box: fill-box; transform-origin: center; }
 .stage-svg .ring { fill: none; stroke: var(--row-line); stroke-width: 6; }
 .stage-svg .ring.target { stroke: var(--accent); }
 .stage-svg .ringst { fill: none; stroke: var(--accent); stroke-width: 4; }
-.stage-svg .yarn { fill: none; stroke: var(--yarn); stroke-width: 4.5; stroke-linecap: round; opacity: .85; }
+.stage-svg .yarn { fill: none; stroke: var(--yarn); stroke-width: 4.5; stroke-linecap: round; opacity: .9; }
 .stage-svg .shaft { stroke: var(--hook); stroke-width: 11; stroke-linecap: round; }
 .stage-svg .tip { fill: var(--hook); }
 .stage-svg .throat { stroke: var(--hook-dark); stroke-width: 1.6; stroke-linecap: round; }
-.stage-svg .loop { fill: none; stroke: var(--row-line); stroke-width: 4.5; }
-.stage-svg .loop.new { stroke: var(--accent); animation: pop .5s ease; transform-box: fill-box; transform-origin: center; }
+.stage-svg .loop { fill: none; stroke: var(--row-line); stroke-width: 4.5; stroke-linecap: round; }
+.stage-svg .loop.new { stroke: var(--accent); }
 .stage-svg .loop.through { stroke: var(--sage); stroke-dasharray: 5 4; }
-.stage-svg .pulled { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; animation: fade .5s ease; }
-.stage-svg .arrow {
-  fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; opacity: .75;
-  stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .9s .25s ease forwards;
-}
-.stage-svg .arrowhead { fill: var(--ink); }
-.stage-svg marker { opacity: .75; }
-.stage-svg .done-sym { fill: none; color: var(--accent); stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; animation: fade .6s ease; }
-.stage-svg .done-sym circle[fill] { fill: var(--accent); }
-.stage-svg .badge-repeat circle { fill: var(--accent); }
-.stage-svg .badge-repeat text { fill: var(--accent-ink); font-weight: 800; font-size: 26px; font-family: inherit; }
-.L-hook { transition: transform .7s cubic-bezier(.4, 0, .2, 1), opacity .4s; }
+.stage-svg .legs path { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
+.stage-svg .built-out { fill: none; stroke: var(--accent); stroke-width: 12; stroke-linecap: round; }
+.stage-svg .built-in { fill: none; stroke: var(--accent-soft); stroke-width: 6; stroke-linecap: round; }
+.stage-svg .built-cap { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 3; }
+.stage-svg .built-body { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 3; }
+.stage-svg .built-rib { fill: none; stroke: var(--accent); stroke-width: 1.6; opacity: .6; }
+.stage-svg .built-link { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; }
+.stage-svg .airlink { fill: none; stroke: var(--accent); stroke-width: 4; }
+.stage-svg .strand { fill: none; stroke: var(--yarn); stroke-width: 4.5; stroke-dasharray: 8 3; stroke-linecap: round; }
+.stage-svg .chart-card rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+.stage-svg .chart-sym { fill: none; color: var(--accent); stroke: var(--accent); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.stage-svg .chart-card text { fill: var(--muted); font-size: 10.5px; font-weight: 700; font-family: inherit; }
+.stage-svg .counter rect { fill: var(--accent); }
+.stage-svg .counter text { fill: var(--accent-ink); font-size: 13px; font-weight: 800; font-family: inherit; }
+.L-hook { transition: opacity .4s; }
 .L-hook.faded { opacity: .35; }
 
-@keyframes draw { to { stroke-dashoffset: 0; } }
-@keyframes pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: scale(1); } }
-@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+.btn-slow {
+  position: absolute; right: 0; top: 50%; translate: 0 -50%;
+  display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 6px 12px;
+  border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface);
+  font-size: .85rem; font-weight: 700; color: var(--muted); cursor: pointer;
+}
+.btn-slow svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.btn-slow[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.controls { position: relative; }
 
 @media (prefers-reduced-motion: reduce) {
   .L-hook { transition: none; }
-  .stage-svg .arrow { animation: none; stroke-dashoffset: 0; }
-  .stage-svg .loop.new, .stage-svg .chainlink.new, .stage-svg .pulled, .stage-svg .done-sym { animation: none; }
 }
 
 @media (min-width: 720px) {

@@ -1,6 +1,6 @@
 // Service worker: caches the whole app so it works offline.
 // Bump CACHE_VERSION whenever you change any file, so phones pick up the update.
-const CACHE_VERSION = 'cozy-loops-v1';
+const CACHE_VERSION = 'cozy-loops-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,8 @@ const ASSETS = [
   './js/stitches.js',
   './js/symbols.js',
   './js/steps.js',
+  './js/scene.js',
+  './js/motion.js',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',

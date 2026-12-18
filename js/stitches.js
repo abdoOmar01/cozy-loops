@@ -19,12 +19,13 @@
 export const CATEGORIES = [
   { id: 'basics', label: 'Basics' },
   { id: 'tall', label: 'Tall stitches' },
+  { id: 'start', label: 'Starting rounds' },
   { id: 'shaping', label: 'Increases & decreases' },
   { id: 'texture', label: 'Texture & clusters' },
-  { id: 'start', label: 'Starting rounds' },
+  { id: 'lace', label: 'Lace & edgings' },
 ];
 
-export const STITCHES = [
+const ALL = [
   {
     id: 'ch',
     cat: 'basics',
@@ -58,6 +59,7 @@ export const STITCHES = [
     us: { name: 'Slip stitch', abbr: 'sl st' },
     uk: { name: 'Slip stitch', abbr: 'ss' },
     symbol: { kind: 'slst' },
+    built: 'slst',
     foundation: 'row',
     startLoops: 1,
     summary: 'The shortest stitch. It is used to join rounds, move along a row without adding height, and add neat edges.',
@@ -242,6 +244,7 @@ export const STITCHES = [
     us: { name: 'Single crochet increase', abbr: 'sc inc' },
     uk: { name: 'Double crochet increase', abbr: 'dc inc' },
     symbol: { kind: 'inc' },
+    fan: [-14, 14],
     foundation: 'row',
     startLoops: 1,
     doneSpan: 0,
@@ -345,10 +348,11 @@ export const STITCHES = [
   },
   {
     id: 'shell',
-    cat: 'texture',
+    cat: 'lace',
     us: { name: 'Shell stitch', abbr: 'shell' },
     uk: { name: 'Shell stitch', abbr: 'shell' },
     symbol: { kind: 'shell' },
+    fan: [-36, -18, 0, 18, 36],
     foundation: 'row',
     startLoops: 1,
     summary: 'Five {dc} worked into one stitch, fanning out like a seashell. It is a classic for blankets and scalloped edges.',
@@ -376,6 +380,7 @@ export const STITCHES = [
     us: { name: 'Puff stitch', abbr: 'puff' },
     uk: { name: 'Puff stitch', abbr: 'puff' },
     symbol: { kind: 'puff' },
+    built: 'cluster',
     foundation: 'row',
     startLoops: 1,
     summary: 'Several long loops pulled up in one stitch and closed together into a soft, rounded puff. It is lovely in blankets and hats.',
@@ -404,6 +409,7 @@ export const STITCHES = [
     us: { name: 'Bobble stitch', abbr: 'bobble' },
     uk: { name: 'Bobble stitch', abbr: 'bobble' },
     symbol: { kind: 'bobble' },
+    built: 'cluster',
     foundation: 'row',
     startLoops: 1,
     summary: 'Five half-finished {dc} in one stitch, closed together. The bobble pops out from the fabric as a little bump.',
@@ -426,7 +432,249 @@ export const STITCHES = [
       'Surround bobbles with short stitches like {sc} so they stand out.',
     ],
   },
+  {
+    id: 'dc2tog',
+    cat: 'shaping',
+    us: { name: 'Double crochet decrease', abbr: 'dc2tog' },
+    uk: { name: 'Treble crochet decrease', abbr: 'tr2tog' },
+    symbol: { kind: 'dc2tog' },
+    foundation: 'row',
+    startLoops: 1,
+    doneSpan: 0.5,
+    summary: 'Two half-finished {dc} closed together on top. It turns 2 stitches into 1 for shaping in taller fabric.',
+    facts: {
+      height: 3,
+      turningChain: 'ch 3 (usually counts as the first stitch)',
+      yoBefore: 1,
+      countChange: '−1 stitch (2 stitches become 1)',
+    },
+    steps: [
+      { a: 'yo', cap: 'Yarn over.' },
+      { a: 'insert', cap: 'Insert your hook into the next stitch.' },
+      { a: 'pull-up', cap: 'Yarn over and pull up a loop.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through 2 loops. 2 loops stay on your hook.' },
+      { a: 'yo', at: 1, cap: 'Yarn over again.' },
+      { a: 'insert', at: 1, cap: 'Insert your hook into the stitch after it.' },
+      { a: 'pull-up', at: 1, cap: 'Yarn over and pull up a loop.' },
+      { a: 'yo-through', n: 2, at: 1, cap: 'Yarn over and pull through 2 loops. 3 loops stay on your hook.' },
+      { a: 'yo-through', n: 3, at: 1, cap: 'Yarn over and pull through all 3 loops.' },
+    ],
+    tips: [
+      'The same idea works for any height: half-finish each stitch, then close them all together.',
+    ],
+  },
+  {
+    id: 'crossed',
+    cat: 'texture',
+    us: { name: 'Crossed double crochet', abbr: 'cross dc' },
+    uk: { name: 'Crossed treble crochet', abbr: 'cross tr' },
+    symbol: { kind: 'crossed' },
+    foundation: 'row',
+    startLoops: 1,
+    fan: [-32, 44],
+    doneSpan: 0.5,
+    summary: 'Two {dc} worked out of order so the second crosses in front of the first, making a little X. Rows of them look like woven cables.',
+    facts: {
+      height: 3,
+      turningChain: 'ch 3 (usually counts as the first stitch)',
+      yoBefore: 1,
+      countChange: '2 stitches over 2 stitches',
+    },
+    steps: [
+      { a: 'yo', at: 1, cap: 'Skip the next stitch, then yarn over.' },
+      { a: 'insert', at: 1, cap: 'Insert your hook into the stitch after the skipped one.' },
+      { a: 'pull-up', at: 1, cap: 'Yarn over and pull up a loop.' },
+      { a: 'yo-through', n: 2, at: 1, cap: 'Yarn over and pull through 2 loops.' },
+      { a: 'yo-through', n: 2, at: 1, cap: 'Yarn over and pull through the last 2 loops. First {dc} done.' },
+      { a: 'yo', cap: 'Working in front of that {dc}, yarn over.' },
+      { a: 'insert', cap: 'Insert your hook into the skipped stitch.' },
+      { a: 'pull-up', cap: 'Yarn over and pull up a long loop.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through 2 loops.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through the last 2 loops. The two stitches cross!' },
+    ],
+    tips: [
+      'Pull the loop in step 8 up a little longer so the crossing stitch lies flat over the first one.',
+    ],
+  },
+  {
+    id: 'popcorn',
+    cat: 'texture',
+    us: { name: 'Popcorn stitch', abbr: 'pc' },
+    uk: { name: 'Popcorn stitch', abbr: 'pc' },
+    symbol: { kind: 'popcorn' },
+    foundation: 'row',
+    startLoops: 1,
+    fan: [-30, -15, 0, 15, 30],
+    summary: 'Five complete {dc} in one stitch, then folded shut. It is the boldest bump of all, popping out like a kernel of popcorn.',
+    facts: {
+      height: 3,
+      turningChain: null,
+      yoBefore: 1,
+      countChange: 'Counts as 1 stitch',
+    },
+    steps: [
+      { a: 'yo', cap: 'Yarn over.' },
+      { a: 'insert', cap: 'Insert your hook into the stitch.' },
+      { a: 'pull-up', cap: 'Yarn over and pull up a loop.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through 2 loops.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through the last 2 loops. One {dc} done.' },
+      { a: 'repeat', back: 5, times: 4, cap: 'Work 4 more {dc} into the same stitch, for 5 in total.' },
+      { a: 'drop', cap: 'Take your hook out of the loop. Hold the loop so it doesn’t unravel.' },
+      { a: 'insert', into: 'first', cap: 'Insert your hook from front to back into the top of the first {dc}.' },
+      { a: 'grab', cap: 'Catch the dropped loop and pull it through. The 5 {dc} fold into a popcorn.' },
+      { a: 'yo-through', n: 1, cap: 'Chain 1 to lock it closed.' },
+    ],
+    tips: [
+      'Unlike puffs and bobbles, each {dc} in a popcorn is finished first, which makes it the firmest bump.',
+      'Insert your hook from back to front in step 8 to make the popcorn pop out on the other side.',
+    ],
+  },
+  {
+    id: 'cluster',
+    cat: 'texture',
+    us: { name: 'Cluster stitch', abbr: 'CL' },
+    uk: { name: 'Cluster stitch', abbr: 'CL' },
+    symbol: { kind: 'cluster' },
+    foundation: 'row',
+    startLoops: 1,
+    built: 'cluster',
+    summary: 'Three half-finished {dc} in one stitch, closed together. It makes a soft triangle, the stitch behind cluster granny squares and the classic “3-{dc} cluster”.',
+    facts: {
+      height: 3,
+      turningChain: null,
+      yoBefore: 1,
+      countChange: 'Counts as 1 stitch',
+    },
+    steps: [
+      { a: 'yo', cap: 'Yarn over.' },
+      { a: 'insert', cap: 'Insert your hook into the stitch.' },
+      { a: 'pull-up', cap: 'Yarn over and pull up a loop.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through 2 loops.' },
+      { a: 'repeat', back: 4, times: 2, cap: 'Repeat steps 1–4 two more times in the same stitch, for 4 loops on your hook.' },
+      { a: 'yo-through', n: 4, cap: 'Yarn over and pull through all 4 loops.' },
+    ],
+    tips: [
+      'A cluster is a small bobble. Patterns say how many stitches it has, like “3-{dc} cluster” or “{dc}3tog in next stitch”.',
+    ],
+  },
+  {
+    id: 'butterfly',
+    cat: 'texture',
+    us: { name: 'Butterfly stitch', abbr: 'butterfly' },
+    uk: { name: 'Butterfly stitch', abbr: 'butterfly' },
+    symbol: { kind: 'butterfly' },
+    foundation: 'row',
+    strands: true,
+    startLoops: 1,
+    summary: 'Loose chain strands stacked over a few rows, then cinched together in the middle by one {sc}. They bunch up into a little bow or butterfly.',
+    facts: {
+      height: 1,
+      heightNote: null,
+      turningChain: 'ch 1 (does not count as a stitch)',
+      yoBefore: 0,
+      countChange: 'Each strand replaces the stitches it skips',
+    },
+    steps: [
+      { a: 'strand', cap: 'On a {sc} row, work to the gap, chain 7 and skip 5 stitches, then carry on. The chain lies loose over the skipped stitches.' },
+      { a: 'repeat', back: 1, times: 2, cap: 'Do the same on the next 2 rows, so 3 strands stack over the same gap.' },
+      { a: 'insert', cap: 'On the next row, insert your hook under all 3 strands and into the middle skipped stitch below.' },
+      { a: 'pull-up', cap: 'Yarn over and pull up a loop, bringing it over the strands.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through both loops. The {sc} cinches the strands into a butterfly.' },
+    ],
+    tips: [
+      'Keep the chains loose. Tight strands pucker the fabric instead of making a bow.',
+      'Try ch 9 over 7 stitches for bigger butterflies.',
+    ],
+  },
+  {
+    id: 'vst',
+    cat: 'lace',
+    us: { name: 'V-stitch', abbr: 'V-st' },
+    uk: { name: 'V-stitch', abbr: 'V-st' },
+    symbol: { kind: 'vst' },
+    foundation: 'row',
+    startLoops: 1,
+    fan: [-16, 16],
+    summary: '({dc}, ch 1, {dc}) all in one stitch. The two stitches open into a V, making a light, lacy fabric that works up fast.',
+    facts: {
+      height: 3,
+      turningChain: null,
+      yoBefore: 1,
+      countChange: '2 {dc} and a chain space in 1 stitch',
+    },
+    steps: [
+      { a: 'yo', cap: 'Yarn over.' },
+      { a: 'insert', cap: 'Insert your hook into the stitch.' },
+      { a: 'pull-up', cap: 'Yarn over and pull up a loop.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through 2 loops.' },
+      { a: 'yo-through', n: 2, cap: 'Yarn over and pull through the last 2 loops. First {dc} done.' },
+      { a: 'yo-through', n: 1, cap: 'Chain 1.' },
+      { a: 'repeat', from: 0, len: 5, times: 1, cap: 'Work a second {dc} into the same stitch (repeat steps 1–5).' },
+    ],
+    tips: [
+      'On the next row, work each new V-stitch into the chain-1 space in the middle of the V below.',
+      'Swap the {dc} for {hdc} or {tr} to make shorter or taller V-stitches.',
+    ],
+  },
+  {
+    id: 'picot',
+    cat: 'lace',
+    us: { name: 'Picot', abbr: 'picot' },
+    uk: { name: 'Picot', abbr: 'picot' },
+    symbol: { kind: 'picot' },
+    foundation: 'row',
+    startLoops: 1,
+    built: 'picot',
+    summary: 'A tiny loop of chains closed with a {slst}. Rows of picots make a dainty, bumpy edging on blankets, collars and doilies.',
+    facts: {
+      height: null,
+      heightNote: 'A small bump that sits on top of the row',
+      turningChain: null,
+      yoBefore: 0,
+      countChange: 'Adds no stitches',
+    },
+    steps: [
+      { a: 'yo-through', n: 1, cap: 'Chain 1: yarn over and pull through the loop on your hook.' },
+      { a: 'repeat', back: 1, times: 2, cap: 'Chain 2 more, for 3 chains.' },
+      { a: 'insert', into: 'chain', cap: 'Insert your hook into the 3rd chain from the hook (the first one you made).' },
+      { a: 'pull-up-through', cap: 'Yarn over and pull through the chain and the loop on your hook. The chains curl into a picot.' },
+    ],
+    tips: [
+      'A common edging: *{sc} 3, picot*. Repeat from * all the way around.',
+      'Use ch 4 or ch 5 for bigger, rounder picots.',
+    ],
+  },
+  {
+    id: 'crab',
+    cat: 'lace',
+    us: { name: 'Crab stitch (reverse sc)', abbr: 'rev sc' },
+    uk: { name: 'Crab stitch (reverse dc)', abbr: 'rev dc' },
+    symbol: { kind: 'crab' },
+    foundation: 'row',
+    startLoops: 1,
+    fan: [10],
+    doneSpan: 1,
+    summary: 'A {sc} worked backwards, from left to right. Each stitch twists as it goes, making a sturdy, rope-like edging.',
+    facts: {
+      height: 1,
+      turningChain: 'ch 1, and don’t turn your work',
+      yoBefore: 0,
+      countChange: null,
+    },
+    steps: [
+      { a: 'insert', at: 1, cap: 'Without turning, insert your hook into the next stitch to the right.' },
+      { a: 'pull-up', at: 1, cap: 'Yarn over and pull up a loop.' },
+      { a: 'yo-through', n: 2, at: 1, cap: 'Yarn over and pull through both loops.' },
+    ],
+    tips: [
+      'It feels awkward at first. Tilt your hook down a little as you insert it, and keep the loops loose.',
+      'Left-handed? Work from right to left instead.',
+    ],
+  },
 ];
+
+/** All stitches, grouped by category in CATEGORIES order (stable within a category). */
+export const STITCHES = CATEGORIES.flatMap((c) => ALL.filter((st) => st.cat === c.id));
 
 export const BY_ID = Object.fromEntries(STITCHES.map((s) => [s.id, s]));
 
@@ -436,19 +684,25 @@ export function fill(text, terms) {
   return text.replace(/\{(\w+)\}/g, (m, id) => (BY_ID[id] ? BY_ID[id][terms].abbr : m));
 }
 
+/** The steps a repeat step replays: the `back` steps before it, or `len` steps from `from`. */
+export function repeatGroup(stitch, i) {
+  const st = stitch.steps[i];
+  return st.from != null ? stitch.steps.slice(st.from, st.from + st.len) : stitch.steps.slice(i - st.back, i);
+}
+
 /**
  * Walk a stitch's steps and work out how many loops are on the hook after
- * each one. Repeats are expanded so the counts are exact.
- * Returns { frames, maxLoops } where each frame is
- * { step, index, before, after, at, made } (made = chains made, for 'ch').
+ * each one. Repeats are expanded so the counts are exact, and each repeat
+ * frame carries its expanded sub-frames in `sub`.
+ * Returns { frames, maxLoops, endLoops } where each frame is
+ * { step, index, before, after, at }.
  */
 export function simulate(stitch) {
   let loops = stitch.startLoops;
-  let made = 0;
   let maxLoops = loops;
   const frames = [];
 
-  const apply = (st, record, index) => {
+  const apply = (st, list, index) => {
     const before = loops;
     switch (st.a) {
       case 'slipknot': loops = 1; break;
@@ -456,22 +710,24 @@ export function simulate(stitch) {
       case 'pull-up': loops += 1; break;
       case 'draw': loops -= st.n; break;
       case 'yo-through': loops = loops + 1 - st.n; break;
-      default: break; // insert, around, pull-up-through, ring-*
+      case 'drop': loops = 0; break;
+      case 'grab': loops = 1; break;
+      default: break; // insert, around, pull-up-through, strand, ring-*
     }
-    if ((st.a === 'draw' || st.a === 'yo-through') && stitch.foundation === 'chain') made += 1;
     // A bare yarn over is momentary, so it doesn't count toward "most loops on hook".
     if (st.a !== 'yo') maxLoops = Math.max(maxLoops, loops);
-    if (record) frames.push({ step: st, index, before, after: loops, at: st.at || 0, made });
+    list.push({ step: st, index, before, after: loops, at: st.at || 0 });
   };
 
   stitch.steps.forEach((st, i) => {
     if (st.a === 'repeat') {
       const before = loops;
-      const group = stitch.steps.slice(i - st.back, i);
-      for (let t = 0; t < st.times; t++) group.forEach((g) => apply(g, false));
-      frames.push({ step: st, index: i, before, after: loops, at: 0, made });
+      const group = repeatGroup(stitch, i);
+      const sub = [];
+      for (let t = 0; t < st.times; t++) group.forEach((g) => apply(g, sub, i));
+      frames.push({ step: st, index: i, before, after: loops, at: sub.at(-1).at, sub, groupLen: group.length });
     } else {
-      apply(st, true, i);
+      apply(st, frames, i);
     }
   });
 

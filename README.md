@@ -3,11 +3,11 @@
 A crochet stitch guide you can install on your Android phone. For each stitch it shows:
 
 - the **chart symbol**, drawn to scale so taller symbols are taller stitches
-- an **animated step-by-step illustration** you can play, pause, swipe or tap through
+- an **animated step-by-step guide**: the hook goes into the stitch, the yarn wraps over it and loops slide off, step by step. You can play, pause, slow it down, swipe or tap to replay
 - **stitch facts**: height in chains, turning chain, yarn overs, most loops on the hook, and how the stitch count changes
 - **US and UK terms**, switched with the toggle at the top (your choice is remembered)
 
-It includes 15 stitches: chain, slip stitch, single, half double, double, treble and double treble crochet, magic ring, increase, decrease, front and back post double crochet, shell, puff and bobble.
+It includes 23 stitches: chain, slip stitch, single, half double, double, treble and double treble crochet, magic ring, sc increase, sc and dc decreases, front and back post double crochet, crossed double crochet, puff, bobble, popcorn, cluster, butterfly, shell, V-stitch, picot and crab stitch.
 
 It is a Progressive Web App written in plain HTML, CSS and JavaScript, with no build step and no dependencies. After the first visit it works offline.
 
@@ -32,7 +32,7 @@ Open the site in Chrome. Tap the **Install** button in the app's header, or Chro
 
 ## Adding or changing stitches
 
-Everything lives in `js/stitches.js`. Each stitch lists its names, chart symbol, facts and steps. Write abbreviations in captions as tokens like `{sc}` or `{dc}` so they switch correctly between US and UK terms. Loop counts and "most loops on hook" are worked out from the steps automatically.
+Everything lives in `js/stitches.js`. Each stitch lists its names, chart symbol, facts and steps. Write abbreviations in captions as tokens like `{sc}` or `{dc}` so they switch correctly between US and UK terms. Loop counts, "most loops on hook" and the animations are all worked out from the steps automatically.
 
 After changing any file, bump `CACHE_VERSION` in `sw.js` so installed copies pick up the update.
 
@@ -40,6 +40,8 @@ After changing any file, bump `CACHE_VERSION` in `sw.js` so installed copies pic
 | --- | --- |
 | `js/stitches.js` | Stitch data and the loop-count simulation |
 | `js/symbols.js` | Chart symbols (SVG) |
-| `js/steps.js` | Step illustrations and the animated player |
+| `js/scene.js` | Draws one moment of an animation: hook, loops, yarn, the work |
+| `js/motion.js` | Turns each step into a motion clip |
+| `js/steps.js` | The animated player (play, pause, slow, replay) |
 | `js/app.js` | Screens, routing, US/UK toggle, install button |
 | `sw.js` | Offline caching |

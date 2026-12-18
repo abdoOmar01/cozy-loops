@@ -136,6 +136,7 @@ function viewDetail(id) {
   player = createPlayer(document.getElementById('player'), s, t, {
     onFrame: (i) => stepButtons.forEach((b, k) => b.classList.toggle('active', k === i)),
   });
+  document.getElementById('player').player = player; // handy for testing
   main.querySelector('.steps').addEventListener('click', (e) => {
     const b = e.target.closest('.step');
     if (b) {
