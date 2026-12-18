@@ -1,0 +1,94 @@
+// Crochet chart symbols, drawn as SVG.
+//
+// Every symbol shares one coordinate system: the base of the stitch sits at
+// y = 0 and one chain of height is U units tall, going up (negative y). So when
+// symbols are shown at the same size, their heights compare truthfully.
+
+export const U = 16;
+const VIEWBOX = '-38 -96 76 104';
+
+const line = (x1, y1, x2, y2) => `<line x1="${r(x1)}" y1="${r(y1)}" x2="${r(x2)}" y2="${r(y2)}"/>`;
+const r = (n) => Math.round(n * 100) / 100;
+
+/** A tall stitch (hdc, dc, tr, dtr): stem, top bar, and one slash per yarn over. */
+function tall(h, slashes, { bar = 7 } = {}) {
+  const top = -h * U;
+  let s = line(0, 0, 0, top) + line(-bar, top, bar, top);
+  const mid = top / 2;
+  for (let i = 0; i < slashes; i++) {
+    const y = mid + (i - (slashes - 1) / 2) * 6.5;
+    s += line(-5, y + 3, 5, y - 3);
+  }
+  return s;
+}
+
+/** Rotate a glyph around the base point (0, 0). */
+const rot = (deg, inner) => `<g transform="rotate(${deg})">${inner}</g>`;
+
+/** A short stem with a crossbar, used for sc in increases and decreases. */
+function scStem(x1, y1, x2, y2) {
+  const mx = x1 + (x2 - x1) * 0.62;
+  const my = y1 + (y2 - y1) * 0.62;
+  const len = Math.hypot(x2 - x1, y2 - y1);
+  const nx = (-(y2 - y1) / len) * 6;
+  const ny = ((x2 - x1) / len) * 6;
+  return line(x1, y1, x2, y2) + line(mx - nx, my - ny, mx + nx, my + ny);
+}
+
+const GLYPHS = {
+  chain: () => `<ellipse cx="0" cy="-6" rx="10" ry="5"/>`,
+  slst: () => `<circle cx="0" cy="-5" r="4" fill="currentColor"/>`,
+  sc: () => line(0, -15, 0, -1) + line(-7, -8, 7, -8),
+  tall: (p) => tall(p.h, p.slashes),
+  inc: () => scStem(0, 0, -9, -17) + scStem(0, 0, 9, -17),
+  dec: () => scStem(-9, 0, 0, -17) + scStem(9, 0, 0, -17),
+  post: (p) => {
+    // A dc whose foot hooks around the post: right for front, left for back.
+    const d = p.side === 'front' ? 1 : -1;
+    return tall(3, 1) + `<path d="M0,-2 Q0,6 ${7 * d},5 Q${11 * d},3 ${9 * d},-3" fill="none"/>`;
+  },
+  shell: () => [-36, -18, 0, 18, 36].map((a) => rot(a, tall(3, 1, { bar: 5 }))).join(''),
+  bobble: () => {
+    const top = -3 * U;
+    let s = line(-7, top, 7, top);
+    [-14, -7, 0, 7, 14].forEach((k) => {
+      s += `<path d="M0,0 Q${k * 2},${top / 2} 0,${top}" fill="none"/>`;
+      // slash across each stem at its widest point
+      const x = k;
+      s += line(x - 4, top / 2 + 3, x + 4, top / 2 - 3);
+    });
+    return s;
+  },
+  puff: () => {
+    const top = -2 * U - 4;
+    const lens = (w) => `<path d="M0,0 C${-w},${top * 0.3} ${-w},${top * 0.7} 0,${top} C${w},${top * 0.7} ${w},${top * 0.3} 0,0 Z" fill="none"/>`;
+    return lens(16) + lens(8) + line(0, 0, 0, top) + `<ellipse cx="0" cy="${top - 5}" rx="7" ry="3.5"/>`;
+  },
+  ring: () => {
+    let s = `<circle cx="0" cy="-20" r="11"/>` + `<path d="M8,-12 Q16,-4 22,0" fill="none"/>`;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 - Math.PI / 2;
+      const cx = Math.cos(a) * 21;
+      const cy = -20 + Math.sin(a) * 21;
+      const ux = Math.cos(a) * 4;
+      const uy = Math.sin(a) * 4;
+      s += line(cx - ux, cy - uy, cx + ux, cy + uy) + line(cx - uy, cy + ux, cx + uy, cy - ux);
+    }
+    return s;
+  },
+};
+
+/** Inner SVG markup (no <svg> wrapper) for a symbol spec. */
+export function glyph(spec) {
+  const fn = GLYPHS[spec.kind];
+  return fn ? fn(spec) : '';
+}
+
+/** A standalone <svg> of a stitch symbol. */
+export function symbolSVG(spec, { label = '', cls = 'sym' } = {}) {
+  const a11y = label ? `role="img" aria-label="${label} chart symbol"` : 'aria-hidden="true"';
+  return `<svg class="${cls}" viewBox="${VIEWBOX}" ${a11y}>
+    <line class="sym-base" x1="-34" y1="0" x2="34" y2="0"/>
+    <g class="sym-ink" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${glyph(spec)}</g>
+  </svg>`;
+}
