@@ -20,10 +20,11 @@ python3 -m http.server 8000
 
 ## Put it online (GitHub Pages)
 
-1. Merge this code into the `main` branch.
-2. In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**.
-3. The workflow in `.github/workflows/pages.yml` deploys on every push to `main`.
-   The site appears at `https://<your-username>.github.io/cozy-loops/`.
+The site needs no build step, so GitHub Pages serves the `main` branch directly:
+
+1. In the repository, open **Settings → Pages**.
+2. Under **Build and deployment**, set **Source** to **Deploy from a branch**, then pick **`main`** and **`/ (root)`** and save.
+3. After a minute or two the site is live at `https://<your-username>.github.io/cozy-loops/`, and every push to `main` updates it.
 
 ## Install on Android
 
