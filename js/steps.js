@@ -6,7 +6,7 @@
 
 import { fill } from './stitches.js';
 import { prepare } from './motion.js';
-import { SVG_SHELL, drawScene } from './scene.js';
+import { svgShell, drawScene } from './scene.js';
 
 const HOLD_MS = 900; // pause on the end of each step during autoplay
 
@@ -17,7 +17,7 @@ export function createPlayer(root, stitch, terms, { onFrame } = {}) {
 
   root.innerHTML = `
     <div class="player">
-      <div class="stage" role="button" tabindex="0" aria-label="Replay this step">${SVG_SHELL}</div>
+      <div class="stage" role="button" tabindex="0" aria-label="Replay this step">${svgShell(stitch)}</div>
       <p class="stage-hint">Tap the picture to replay a step</p>
       <div class="caption" aria-live="polite">
         <div class="caption-top"><span class="step-num"></span><span class="loops-badge"></span></div>

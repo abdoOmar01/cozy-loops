@@ -62,6 +62,7 @@ export function pose(kind, stitch, at = 0, opts = {}) {
     default: { // resting above the work; taller stitches sit higher
       if (f === 'chain') return { x: 232, y: top, a: -18 };
       if (f === 'ring') return { x: 186, y: 96, a };
+      if (opts.high) return { x: x - 2, y: 40, a };
       const extra = Math.max(0, (stitch.facts?.height || 0) - 3) * 14 + (opts.long ? 14 : 0);
       return { x: x - 2, y: top - 58 - extra, a };
     }
@@ -93,20 +94,27 @@ export function halfLoop(x, top, which, cls = 'top target') {
  * A row of stitches seen from the front. `aim` says what is highlighted on a
  * post-stitch foundation: the post ('around') or the top ('insert').
  */
-export function rowFoundation(stitch, targets, aim = 'around') {
+/** The horizontal bar just below a stitch's top: the "third loop" of a {hdc}. */
+export function thirdLoop(x, top, cls = 'top target thin') {
+  return `<path class="${cls}" d="M${r(x - 17)},${top + 14} Q${x},${top + 20} ${r(x + 17)},${top + 14}"/>`;
+}
+
+export function rowFoundation(stitch, targets, aim = 'around', loop = null) {
   const f = stitch.foundation;
   if (f === 'rows') return rowsFoundation(targets);
   const top = LAYOUTS[f].top;
   const tall = f === 'post';
+  const only = loop || stitch.loopOnly;
   let s = '';
   for (let i = -2; i <= 2; i++) {
     const x = targetX(i);
     const isT = targets.includes(i);
     const postH = tall ? POST_H : 64;
-    const topT = isT && (!tall || aim === 'insert') && !stitch.loopOnly;
+    const topT = isT && (!tall || aim === 'insert') && !only;
     s += `<rect class="post${isT && tall && aim !== 'insert' ? ' target' : ''}" x="${x - 8}" y="${top + 6}" width="16" height="${postH}" rx="7"/>`;
+    if (stitch.loopOnly === 'third') s += thirdLoop(x, top, isT ? 'top target thin' : 'top thin');
     s += `<ellipse class="top${topT ? ' target' : ''}" cx="${x}" cy="${top}" rx="20" ry="7"/>`;
-    if (isT && stitch.loopOnly) s += halfLoop(x, top, stitch.loopOnly);
+    if (isT && (only === 'front' || only === 'back')) s += halfLoop(x, top, only);
   }
   return s;
 }
@@ -221,6 +229,23 @@ function builtShape(b, top) {
         <path class="built-rib" d="M${r(mx - 5)},${r(my - len / 2 + 5)} Q${r(mx - 9)},${r(my)} ${r(mx - 5)},${r(my + len / 2 - 5)}
           M${r(mx + 5)},${r(my - len / 2 + 5)} Q${r(mx + 9)},${r(my)} ${r(mx + 5)},${r(my + len / 2 - 5)}"/>
       </g><ellipse class="built-cap" cx="${r(top.x)}" cy="${r(top.y)}" rx="10" ry="4"/>`;
+    }
+    case 'longloop': {
+      // a long, open chain loop (Solomon's knot)
+      const mx = (a0.x + top.x) / 2;
+      return `<path class="built-link" d="M${r(a0.x - 3)},${r(a0.y)} Q${r(mx - 14)},${r((a0.y + top.y) / 2)} ${r(top.x)},${r(top.y)}
+        Q${r(mx + 12)},${r((a0.y + top.y) / 2)} ${r(a0.x + 3)},${r(a0.y)}"/>`;
+    }
+    case 'coil': {
+      // a bullion: a straight roll of yarn wrapped round and round
+      const len = Math.hypot(top.x - a0.x, top.y - a0.y);
+      let wraps = '';
+      for (let k = 1; k < 8; k++) {
+        const y = a0.y - (len * k) / 8;
+        wraps += `M${r(a0.x - 8)},${r(y + 4)} L${r(a0.x + 8)},${r(y - 4)} `;
+      }
+      return `<rect class="built-body" x="${r(a0.x - 9)}" y="${r(top.y)}" width="18" height="${r(len)}" rx="9"/>
+        <path class="built-rib" d="${wraps}"/>`;
     }
     default: {
       const d = b.anchors.map((a) => `M${r(a.x)},${r(a.y)} L${r(top.x)},${r(top.y)}`).join(' ');
@@ -393,11 +418,22 @@ export function drawScene(svg, sc, cache) {
   svg.querySelector('.L-hook').classList.toggle('faded', !!sc.faded);
 }
 
-export const SVG_SHELL = `
+/**
+ * The player's SVG. A stitch with `zoom` ({ s, x, y }) is drawn s times larger
+ * around (x, y), for small scenes like a foundation chain. Cards and counters
+ * (L-fx) are never zoomed.
+ */
+export function svgShell(stitch) {
+  const z = stitch?.zoom;
+  const tf = z ? ` transform="translate(${W / 2} ${H / 2}) scale(${z.s}) translate(${-z.x} ${-z.y})"` : '';
+  return `
 <svg class="stage-svg" viewBox="0 0 ${W} ${H}" role="img">
-  <g class="L-found"></g>
-  <g class="L-back"></g>
-  <g class="L-hook"></g>
-  <g class="L-over"></g>
+  <g${tf}>
+    <g class="L-found"></g>
+    <g class="L-back"></g>
+    <g class="L-hook"></g>
+    <g class="L-over"></g>
+  </g>
   <g class="L-fx"></g>
 </svg>`;
+}

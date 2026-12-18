@@ -1,13 +1,27 @@
 # Cozy Loops 🧶
 
-A crochet stitch guide you can install on your Android phone. For each stitch it shows:
+**Cozy Loops** is a crochet stitch guide that installs on your Android phone like an app and works offline.
 
-- the **chart symbol**, drawn to scale so taller symbols are taller stitches
-- an **animated step-by-step guide**: the hook goes into the stitch, the yarn wraps over it and loops slide off, step by step. You can play, pause, slow it down, swipe or tap to replay
-- **stitch facts**: height in chains, turning chain, yarn overs, most loops on the hook, and how the stitch count changes
-- **US and UK terms**, switched with the toggle at the top (your choice is remembered)
+**Live:** https://abdoomar01.github.io/cozy-loops/
 
-It includes 33 stitches: chain, slip stitch, single, half double, double, treble and double treble crochet, front loop only and back loop only sc, spike stitch, foundation single crochet, magic ring, sc increase, sc, hdc and dc decreases, front and back post double crochet, moss (linen) stitch, waffle, alpine, star, crocodile, crossed double crochet, puff, bobble, popcorn, cluster, butterfly, shell, V-stitch, picot and crab stitch.
+For each of 43 stitches, from the basic chain to popcorn, star, crocodile and bullion stitch, it shows:
+
+- **The chart symbol**, drawn to scale so you can compare stitch heights at a glance
+- **An animated step-by-step guide**: the hook goes into the stitch, the yarn wraps over it and the loops slide off. You can pause, slow it down, swipe between steps or tap to replay a step
+- **Stitch facts**: height in chains, turning chain, yarn overs before inserting the hook, most loops on the hook, and how the stitch count changes
+- **Tips** for using the stitch in real projects
+
+Switch between **US and UK terms** with one tap, so a "double crochet" always means what your pattern means. Browse by category (basics, tall stitches, loops & variations, foundations, shaping, texture, lace), search by name, or look up any symbol in the chart key. Tap ♥ to keep the stitches you use most under **Favourites**; the ones you looked at lately show up under **Recently viewed**. The palette button picks a colour theme (Clay, Sage, Lavender, Ocean or Berry) and Auto, Light or Dark appearance.
+
+The 43 stitches:
+
+- **Basics:** chain, slip stitch, single, half double and double crochet
+- **Tall stitches:** treble and double treble crochet
+- **Loops & variations:** front loop only and back loop only sc, camel stitch (hdc in 3rd loop), spike stitch, extended single crochet, herringbone half double crochet
+- **Foundations & rounds:** foundation single crochet, magic ring
+- **Increases & decreases:** sc increase; sc, hdc, dc and tr decreases; invisible decrease
+- **Texture & clusters:** front and back post double crochet, moss (linen), waffle, alpine, star, crocodile, bean, griddle, lemon peel, bullion, puff, bobble, crossed double crochet, popcorn, cluster, butterfly
+- **Lace & edgings:** shell, V-stitch, picot, Solomon's knot, crab stitch
 
 It is a Progressive Web App written in plain HTML, CSS and JavaScript, with no build step and no dependencies. After the first visit it works offline.
 

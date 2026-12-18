@@ -145,6 +145,39 @@ const GLYPHS = {
     });
     return s;
   },
+  camel: () => line(0, -36, 0, -6) + line(-7, -36, 7, -36) + `<path d="M-8,-2 Q0,2 8,-2" fill="none"/>`,
+  esc: () => line(0, -26, 0, -1) + line(-7, -19, 7, -19) + `<ellipse cx="0" cy="-8" rx="3.5" ry="5"/>`,
+  hhdc: () => tall(2, 0) + line(-5, -11, 0, -16) + line(0, -16, 5, -11),
+  invdec: () => scStem(-9, -6, 0, -23) + scStem(9, -6, 0, -23)
+    + `<path d="M-14,-4 Q-9,4 -4,-4" fill="none"/><path d="M4,-4 Q9,4 14,-4" fill="none"/>`,
+  tr2tog: () => {
+    const top = -4 * U;
+    let s = line(-7, top, 7, top);
+    [-1, 1].forEach((d) => {
+      s += line(d * 12, 0, 0, top);
+      [0, 1].forEach((k) => {
+        const y = top / 2 + 6 - k * 7;
+        const x = d * (6 + (k ? -1.5 : 1.5));
+        s += line(x - 5, y + 3, x + 5, y - 3);
+      });
+    });
+    return s;
+  },
+  bean: () => {
+    const top = -24;
+    return `<path d="M0,0 C-11,${top * 0.3} -11,${top * 0.7} 0,${top} C11,${top * 0.7} 11,${top * 0.3} 0,0 Z" fill="none"/>`
+      + line(0, 0, 0, top) + `<ellipse cx="0" cy="${top - 5}" rx="6" ry="3"/>`;
+  },
+  griddle: () => line(-12, -15, -12, -1) + line(-19, -8, -5, -8)
+    + `<g transform="translate(12 0)">${tall(3, 1)}</g>`,
+  lemon: () => line(-12, -19, -12, -6) + line(-19, -12.5, -5, -12.5) + `<path d="M-18,-2 Q-12,7 -6,-2" fill="none"/>`
+    + `<g transform="translate(12 -4)">${tall(2.75, 1)}</g>` + `<path d="M6,5 Q12,-5 18,5" fill="none"/>`,
+  bullion: () => {
+    let s = `<rect x="-6" y="-46" width="12" height="44" rx="6"/>`;
+    for (let k = 1; k < 6; k++) s += line(-6, -2 - k * 7.3 + 4, 6, -2 - k * 7.3 - 4);
+    return s;
+  },
+  solomon: () => `<path d="M-3,-1 Q-14,-24 0,-46 Q14,-24 3,-1" fill="none"/>` + line(0, -56, 0, -46) + line(-6, -51, 6, -51),
   ring: () => {
     let s = `<circle cx="0" cy="-20" r="11"/>` + `<path d="M8,-12 Q16,-4 22,0" fill="none"/>`;
     for (let i = 0; i < 6; i++) {

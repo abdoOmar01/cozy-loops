@@ -10,6 +10,13 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <script>
+    // apply the saved colours before the page draws, so it never flashes the default
+    try {
+      document.documentElement.dataset.theme = localStorage.getItem('theme') || 'terracotta';
+      document.documentElement.dataset.mode = localStorage.getItem('mode') || 'auto';
+    } catch (e) {}
+  </script>
   <link rel="stylesheet" href="./styles.css">
   <script type="module" src="./js/app.js"></script>
 </head>
@@ -25,8 +32,25 @@
         <button data-terms="us" aria-pressed="true">US</button>
         <button data-terms="uk" aria-pressed="false">UK</button>
       </div>
+      <button id="theme-btn" class="btn-round" aria-label="Colours and appearance" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 1.6-2.1-.5-1.2.3-2.4 1.6-2.4H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5z"/><circle cx="7.5" cy="11" r="1.3"/><circle cx="10.5" cy="7" r="1.3"/><circle cx="15" cy="7.5" r="1.3"/></svg>
+      </button>
     </div>
   </header>
+
+  <dialog id="theme-dialog" class="sheet" aria-labelledby="theme-title">
+    <form method="dialog">
+      <h2 id="theme-title">Colours</h2>
+      <div class="swatches" role="radiogroup" aria-label="Colour theme"></div>
+      <h2>Appearance</h2>
+      <div class="seg" id="mode" role="group" aria-label="Appearance">
+        <button type="button" data-mode="auto">Auto</button>
+        <button type="button" data-mode="light">Light</button>
+        <button type="button" data-mode="dark">Dark</button>
+      </div>
+      <button class="btn-done" value="done">Done</button>
+    </form>
+  </dialog>
 
   <nav class="tabs" aria-label="Sections">
     <a class="tab" href="#/" data-route="list">Stitches</a>

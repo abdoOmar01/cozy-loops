@@ -35,6 +35,7 @@ function initialState(stitch) {
     held: null, // a loop taken off the hook (popcorn)
     strands: 0, // butterfly strands
     gather: 0,
+    high: false, // the hook is up at the top of a long loop (Solomon's knot)
     inserted: null, // where the hook went in, and what is drawn over it there
     front: '',
     into: null,
@@ -59,6 +60,12 @@ function insertTarget(stitch, st, step, at) {
     const P = G.airLinkPos(st, 0);
     return { pose: tip(P, 3), anchor: P, front: G.pointFront(P, 7) };
   }
+  if (step.into === 'knot' && st.built.length) {
+    // the back strand near the top of the long loop just made
+    const t = st.built.at(-1).top;
+    const P = { x: t.x, y: t.y + 14 };
+    return { pose: tip(P, 3), anchor: P, front: G.pointFront(P, 7) };
+  }
   const f = stitch.foundation;
   if (step.into === 'link') {
     // a foundation stitch: into a chain, or into the chain at the bottom of the last stitch
@@ -68,12 +75,17 @@ function insertTarget(stitch, st, step, at) {
   if (f === 'ring') return { pose: G.pose('insert', stitch), anchor: G.anchorPoint(stitch, at), front: G.ringFront() };
   const x = G.targetX(at);
   const top = G.LAYOUTS[f].top;
-  if (stitch.loopOnly === 'front') {
+  const loop = step.loop || stitch.loopOnly;
+  if (loop === 'front') {
     // under the front loop only: the tip comes out between the two loops
     return { pose: { x: x - 2, y: top + 3, a }, anchor: { x, y: top + 5 }, front: G.halfLoop(x, top, 'front') };
   }
-  if (stitch.loopOnly === 'back') {
+  if (loop === 'back') {
     return { pose: { x: x - 2, y: top - 1, a }, anchor: { x, y: top - 4 }, front: G.halfLoop(x, top, 'back') };
+  }
+  if (loop === 'third') {
+    // under the horizontal bar just below the top (camel stitch)
+    return { pose: { x: x - 2, y: top + 16, a }, anchor: { x, y: top + 16 }, front: G.thirdLoop(x, top) };
   }
   // on the post foundation, a plain insert goes into the top of the stitch
   const anchor = f === 'post' ? { x, y: top + 1 } : G.anchorPoint(stitch, at);
@@ -82,7 +94,9 @@ function insertTarget(stitch, st, step, at) {
 
 /** The finished stitch made from `anchors`, leaning by the stitch's fan angle. */
 function builtFor(stitch, st, anchors) {
-  const kind = stitch.built || 'column';
+  const kind = (stitch.builtKinds || [])[st.completions] ?? stitch.built ?? 'column';
+  if (kind === 'knot') return { kind: 'slst', anchors: [{ ...anchors[0] }], top: { ...anchors[0] } };
+  if (kind === 'longloop') return { kind, anchors: [{ ...anchors[0] }], top: { x: anchors[0].x + 18, y: 46 } };
   if (kind === 'picot') {
     const b = st.airBase;
     return { kind, anchors: [b], top: { x: b.x + 2, y: b.y - 20 } };
@@ -109,7 +123,7 @@ function advance(stitch, pre, fr) {
     // foundation stitches: once the hook is working stitches, it rests above them
     const p = f === 'chain' && (st.anchors[0] || st.built.at(-1)?.anchors[0]);
     if (p) return { x: p.x + 4, y: 96, a: G.HOOK_ANGLE };
-    return G.pose('rest', stitch, at, opts);
+    return G.pose('rest', stitch, at, { high: st.high, ...opts });
   };
   st.loops = fr.after;
 
@@ -121,8 +135,14 @@ function advance(stitch, pre, fr) {
     case 'insert': {
       const tg = insertTarget(stitch, pre, s, at);
       Object.assign(st, { pose: tg.pose, inserted: tg.anchor, front: tg.front, into: s.into || null });
+      // picking up a loop onto the hook (invisible decrease): it's part of the stitch now
+      if (s.pick) st.anchors.push(tg.anchor);
       break;
     }
+    case 'lengthen':
+      Object.assign(st, { high: true, anchors: [G.anchorPoint(stitch, at)] });
+      st.pose = rest();
+      break;
     case 'around':
       Object.assign(st, {
         pose: G.pose('around', stitch, at),
@@ -246,7 +266,7 @@ function build(stitch, fr, o) {
   } else {
     const targets = o.targets ?? [fr.at];
     const airOp = post.air < pre.air ? 1 - k : 1;
-    sc.found = G.rowFoundation(stitch, targets, fr.aim)
+    sc.found = G.rowFoundation(stitch, targets, fr.aim, fr.loop)
       + G.builtMarkup(pre.built, k > 0 ? post.built : pre.built, k)
       + G.airMarkup(pre, pre.air, airOp);
   }
@@ -290,7 +310,15 @@ function clipInsert(stitch, fr, t) {
   const pose = t < 0.55
     ? lerpPose(pre.pose, approach, ease(seg(t, 0, 0.55)))
     : lerpPose(approach, post.pose, ease(seg(t, 0.55, 1)));
-  return build(stitch, fr, { pose, over: t > 0.3 ? post.front : '', highlight: true });
+  const n = t > 0.85 ? post.loops : pre.loops; // a picked-up loop joins the hook at the end
+  return build(stitch, fr, { pose, loops: loopsList(n), count: n, over: t > 0.3 ? post.front : '', highlight: true });
+}
+
+function clipLengthen(stitch, fr, t) {
+  // the loop on the hook is drawn up long as the hook rises
+  const { pre, post } = fr;
+  const k = ease(t);
+  return build(stitch, fr, { pose: lerpPose(pre.pose, post.pose, k), legs: post.anchors, legsOp: clamp(t * 3) });
 }
 
 function clipAround(stitch, fr, t) {
@@ -355,6 +383,8 @@ function pullThrough(stitch, fr, t, { n, hasYo }) {
   // where dropped loops go, and what they turn into
   const tipW = G.toWorld(pose, 0, 0);
   let target = pre.anchors.at(-1) || G.anchorPoint(stitch, fr.at);
+  // a long loop locks at its top, not down at the work
+  if (post.built.at(-1)?.kind === 'longloop' && post.built.length > pre.built.length) target = post.built.at(-1).top;
   let morph = null;
   if (f === 'chain' && !pre.anchors.length) {
     target = G.chainLinkPos(0);
@@ -485,7 +515,8 @@ function duration(fr) {
   const s = fr.step;
   switch (s.a) {
     case 'slipknot': return 900;
-    case 'yo': return 900 * (s.n || 1);
+    case 'yo': return s.n > 3 ? 2700 + 500 * (s.n - 3) : 900 * (s.n || 1);
+    case 'lengthen': return 1500;
     case 'insert': return 1300;
     case 'around': return 1500;
     case 'pull-up': return s.long ? 2100 : 1900;
@@ -514,6 +545,7 @@ function sceneFor(stitch, fr, t) {
     }
     case 'yo': return clipYo(stitch, fr, t);
     case 'insert': return clipInsert(stitch, fr, t);
+    case 'lengthen': return clipLengthen(stitch, fr, t);
     case 'around': return clipAround(stitch, fr, t);
     case 'pull-up': return clipPullUp(stitch, fr, t);
     case 'pull-up-through': return clipSlipStitch(stitch, fr, t);
@@ -581,16 +613,21 @@ export function prepare(stitch) {
  */
 function markAims(frames) {
   const flat = frames.flatMap((fr) => fr.sub || [fr]);
-  const kind = (fr) => (fr.step.a === 'around' ? 'around' : fr.step.a === 'insert' ? 'insert' : null);
+  // also `loop`: which loop of the stitch that insert goes under, if just one
+  const goesIn = (fr) => (fr.step.a === 'around' || fr.step.a === 'insert' ? fr.step : null);
+  const mark = (fr, st) => {
+    fr.aim = st.a === 'around' ? 'around' : 'insert';
+    fr.loop = st.loop || null;
+  };
   let next = null;
   for (let i = flat.length - 1; i >= 0; i--) {
-    next = kind(flat[i]) || next;
-    flat[i].aim = next;
+    next = goesIn(flat[i]) || next;
+    if (next) mark(flat[i], next);
   }
   let cur = null;
   for (const fr of flat) {
-    cur = kind(fr) || cur;
-    if (cur) fr.aim = cur;
+    cur = goesIn(fr) || cur;
+    if (cur) mark(fr, cur);
     if (fr.pre.anchors.length && !fr.post.anchors.length) cur = null;
   }
 }
