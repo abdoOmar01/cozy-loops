@@ -4,8 +4,9 @@
 // yarn wraps over it and loops slide off. Autoplay runs through the steps;
 // tapping a step, a dot or the back/next buttons plays just that step.
 //
-// The picture is a 3D view you can drag to turn (js/stage3d.js, loaded when the
-// first stitch opens). Without WebGL it falls back to the flat SVG drawing.
+// The picture is a 3D view you can drag to turn (js/stage3d.js, loaded when it's
+// first needed) or a flat SVG drawing. The 2D/3D switch picks one and the choice
+// is remembered. Without WebGL the drawing is always flat and the switch is hidden.
 
 import { fill } from './stitches.js';
 import { prepare } from './motion.js';
@@ -18,15 +19,17 @@ let stage3D; // a promise for the shared 3D stage, or null where it can't run
 const load3D = () => {
   stage3D ||= import('./stage3d.js').then((m) => m.getStage()).catch((err) => {
     console.warn('3D view unavailable, using the flat one', err);
+    stage3D = null; // perhaps just offline: try again next time
     return null;
   });
   return stage3D;
 };
 
-export function createPlayer(root, stitch, terms, { onFrame } = {}) {
+export function createPlayer(root, stitch, terms, { onFrame, modeSwitch } = {}) {
   const frames = prepare(stitch);
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let slow = localStorage.getItem('slow') === '1';
+  let mode = localStorage.getItem('view') === '2d' ? '2d' : '3d';
 
   root.innerHTML = `
     <div class="player">
@@ -152,7 +155,7 @@ export function createPlayer(root, stitch, terms, { onFrame } = {}) {
   const replay = () => { setPlaying(false); show(current); };
   const resetBtn = root.querySelector('.btn-view');
   const turn = (dYaw, dPitch) => { view.turn(dYaw, dPitch); resetBtn.hidden = false; };
-  resetBtn.addEventListener('click', () => { view.home(); resetBtn.hidden = true; stage.focus({ preventScroll: true }); });
+  resetBtn.addEventListener('click', () => { view.home(); angle = null; resetBtn.hidden = true; stage.focus({ preventScroll: true }); });
   stage.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); replay(); }
     const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
@@ -187,16 +190,42 @@ export function createPlayer(root, stitch, terms, { onFrame } = {}) {
   });
   stage.addEventListener('pointercancel', () => { drag = null; });
 
-  /** Switch from the flat drawing to the 3D one, keeping the moment being shown. */
-  function use3D(s) {
-    if (!s || stopped) return;
-    view = s;
-    drawScene(svg, { ...EMPTY, stitch }, cache);
-    stage.classList.add('is-3d');
-    view.attach(stage, stitch);
-    root.querySelector('.stage-hint').textContent = 'Tap to replay · drag to turn';
+  const hint = root.querySelector('.stage-hint');
+  let angle = null; // where the 3D view was turned to, while the flat one is showing
+
+  /** Show the 3D view or the flat drawing, keeping the moment being shown. */
+  function useView(s) {
+    if (s) {
+      view = s;
+      drawScene(svg, { ...EMPTY, stitch }, cache);
+      view.attach(stage, stitch, angle);
+      resetBtn.hidden = !angle;
+    } else {
+      if (view && !resetBtn.hidden) angle = { ...view.view };
+      view?.detach();
+      view = null;
+      resetBtn.hidden = true;
+    }
+    stage.classList.toggle('is-3d', !!view);
+    hint.textContent = view ? 'Tap to replay · drag to turn' : 'Tap to replay · swipe to change step';
     if (started) paint();
   }
+
+  /** Switch to '2d' or '3d'; settles once that view is up (or 3D turns out not to work here). */
+  async function setMode(m) {
+    mode = m;
+    modeSwitch?.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === m)));
+    const s = m === '3d' ? await load3D() : null;
+    if (stopped || mode !== m) return; // left the page, or switched again meanwhile
+    if (m === '3d' && !s && modeSwitch) modeSwitch.hidden = true;
+    useView(s);
+  }
+  modeSwitch?.addEventListener('click', (e) => {
+    const m = e.target.closest('button')?.dataset.view;
+    if (!m || m === mode) return;
+    localStorage.setItem('view', m);
+    setMode(m).then(start);
+  });
 
   // hold the first step briefly while the 3D view loads, so it doesn't open flat
   let started = false;
@@ -207,12 +236,12 @@ export function createPlayer(root, stitch, terms, { onFrame } = {}) {
     show(0);
   };
   label();
-  const loading = load3D().then((s) => { use3D(s); start(); });
+  const loading = setMode(mode).then(start);
   setTimeout(start, WAIT_3D_MS);
 
   return {
     frames,
-    ready: loading, // settles once the 3D view is up, or known not to be available
+    ready: loading, // settles once the chosen view is up
     go: (i) => { started = true; setPlaying(false); show(i); },
     stop: () => {
       cancelAnimationFrame(raf);

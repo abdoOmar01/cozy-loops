@@ -115,6 +115,8 @@ main { outline: none; max-width: 860px; margin: 0 auto; padding: 8px 16px 48px; 
 }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
 
+.seg[hidden] { display: none; }
+
 .btn-round {
   width: 40px; height: 40px; flex: none; border-radius: 50%; border: 0; background: var(--surface-2);
   display: grid; place-items: center; cursor: pointer; color: var(--accent);
@@ -294,6 +296,9 @@ main { outline: none; max-width: 860px; margin: 0 auto; padding: 8px 16px 48px; 
 }
 .key-item .sym { width: 100%; height: 84px; color: var(--accent); }
 .key-name { font-weight: 700; font-size: .85rem; line-height: 1.25; }
+
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.panel-head h2 { margin: 0; }
 
 /* ---------- illustration (SVG) ----------
    The scene is redrawn every animation frame from js/scene.js, so nothing

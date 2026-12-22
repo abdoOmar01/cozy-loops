@@ -779,11 +779,11 @@ class Stage {
 
   // ----- the view -----
 
-  /** Put the canvas in an element and frame a stitch in the opening view. */
-  attach(el, stitch) {
+  /** Put the canvas in an element and frame a stitch, in the opening view unless given an angle. */
+  attach(el, stitch, angle) {
     el.prepend(this.canvas);
     this.zoom = stitch.zoom || { s: 1.06, x: W / 2, y: 130 };
-    this.setView(HOME);
+    this.setView(angle || HOME);
     this.resize();
   }
 

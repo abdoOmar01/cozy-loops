@@ -7,7 +7,7 @@
 For each of 43 stitches, from the basic chain to popcorn, star, crocodile and bullion stitch, it shows:
 
 - **The chart symbol**, drawn to scale so you can compare stitch heights at a glance
-- **An animated 3D step-by-step guide**: the hook goes into the stitch, the yarn wraps over it and the loops slide off. Drag to turn it and look from any side, even from behind. You can pause, slow it down, step back and forward or tap to replay a step
+- **An animated 3D step-by-step guide**: the hook goes into the stitch, the yarn wraps over it and the loops slide off. Drag to turn it and look from any side, even from behind, or switch to flat 2D drawings. You can pause, slow it down, step back and forward or tap to replay a step
 - **Stitch facts**: height in chains, turning chain, yarn overs before inserting the hook, most loops on the hook, and how the stitch count changes
 - **Tips** for using the stitch in real projects
 
