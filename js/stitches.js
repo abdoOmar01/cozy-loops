@@ -1032,6 +1032,7 @@ const ALL = [
     foundation: 'row',
     startLoops: 1,
     fan: [-32, 44],
+    depths: [-4, 13], // the second stitch passes in front of the first
     doneSpan: 0.5,
     summary: 'Two {dc} worked out of order so the second crosses in front of the first, making a little X. Rows of them look like woven cables.',
     facts: {

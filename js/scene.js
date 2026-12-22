@@ -3,7 +3,10 @@
 // A scene is a plain object describing one moment of a step: where the hook is,
 // which loops sit on it (by distance along the shaft), loops that have dropped
 // off, the yarn being wrapped, and the "legs" of the stitch being formed (the
-// strands from the fabric up to the hook). drawScene() turns it into SVG.
+// strands from the fabric up to the hook). What stands behind and in front of the
+// hook (`found` and `over`) is a list of plain descriptors, such as
+// { type: 'row', targets: [0] }. js/stage3d.js draws a scene in 3D; drawScene()
+// here turns the same scene into flat SVG, for devices without WebGL.
 
 import { glyph } from './symbols.js';
 
@@ -28,6 +31,12 @@ export const targetX = (at) => W / 2 + at * S;
 const r = (n) => Math.round(n * 10) / 10;
 
 // ---------- poses ----------
+//
+// A pose is the flat (x, y, angle) of the hook, plus `d3`: the same moment in
+// depth, used only by the 3D view. d3 has the tip (x, y, z: toward you is
+// positive), `a` the angle in the picture, `e` how far the handle leans toward
+// you (degrees), and `off`, how far the loops are pushed up the shaft to keep
+// them clear of the stitch the hook is in.
 
 const rad = (deg) => (deg * Math.PI) / 180;
 /** Unit vector along the shaft, from the tip toward the handle. */
@@ -38,6 +47,67 @@ export function toWorld(p, lx, ly) {
   const c = Math.cos(rad(p.a));
   const s = Math.sin(rad(p.a));
   return { x: p.x + lx * c - ly * s, y: p.y + lx * s + ly * c };
+}
+
+const lerp = (a, b, k) => a + (b - a) * k;
+
+/** A pose's depth; poses that don't set one rest just above the work. */
+export const depth = (p) => p.d3 || { x: p.x, y: p.y, z: -8, a: p.a, e: 20, off: 0 };
+
+/** Unit vector along the shaft in 3D, from the tip toward the handle (y down, z toward you). */
+export function shaftDir3(d) {
+  const c = Math.cos(rad(d.e));
+  return { x: c * Math.cos(rad(d.a)), y: c * Math.sin(rad(d.a)), z: Math.sin(rad(d.e)) };
+}
+
+/** Slide a depth pose along its own shaft; positive n backs the hook out. */
+export function slide3(d, n) {
+  const v = shaftDir3(d);
+  return { ...d, x: d.x + v.x * n, y: d.y + v.y * n, z: d.z + v.z * n };
+}
+
+export function lerpDepth(p, q, k) {
+  const out = {};
+  for (const key of ['x', 'y', 'z', 'a', 'e', 'off']) out[key] = lerp(p[key], q[key], k);
+  return out;
+}
+
+/** The depth pose whose shaft passes through point P, `len` up from the tip. */
+const through = (P, len, a, e, off) => {
+  const d = slide3({ x: P.x, y: P.y, z: P.z, a, e, off }, -len);
+  return { ...d, inside: true };
+};
+
+/**
+ * How the hook goes into the work in 3D. `th` names what it passes through:
+ * both loops of a stitch, its front or back loop, the third loop, a chain link,
+ * the ring, or around a post. P is the middle of that place.
+ */
+export function insideDepth(th, P) {
+  const at = (dy, z) => ({ x: P.x, y: P.y + dy, z });
+  switch (th) {
+    case 'front': return through(at(2, 12), 21, 5, 46, 30);
+    case 'back': return through(at(2, -11), 22, -24, 46, 34);
+    case 'third': return through(at(4, 13), 19, 4, 46, 28);
+    case 'link': return through(at(0, 0), 30, -20, 50, 30);
+    case 'ring': return through(at(-14, 0), 34, -20, 48, 34);
+    case 'post-front': return through(at(-10, -3), 27, -26, 19, 30);
+    case 'post-back': return through(at(-10, 3), 27, -26, -19, 30);
+    case 'cap': return through(at(9, 0), 34, -20, 48, 34);
+    default: return through(at(13, 0), 38, -20, 48, 38);
+  }
+}
+
+/**
+ * The way into a stitch: the depth poses the hook passes on its way to `d`,
+ * outermost first. It lines up in front, then slides in along its own shaft.
+ * For a post it first moves to the front (or the back) of the work.
+ */
+export function wayIn(d) {
+  if (!d.inside) return [d];
+  if (Math.abs(d.e) > 30) return [slide3(d, (20 - d.z) / Math.sin(rad(d.e))), d];
+  const beside = slide3(d, 50);
+  return [{ ...beside, z: beside.z + Math.sign(d.e) * 45 }, beside, d];
 }
 
 /** Named hook poses. (x, y) is the hook tip. */
@@ -70,7 +140,9 @@ export function pose(kind, stitch, at = 0, opts = {}) {
 }
 
 export function lerpPose(p, q, k) {
-  return { x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k, a: p.a + (q.a - p.a) * k };
+  return {
+    x: lerp(p.x, q.x, k), y: lerp(p.y, q.y, k), a: lerp(p.a, q.a, k), d3: lerpDepth(depth(p), depth(q), k),
+  };
 }
 
 /** Where a stitch's legs start: the top of the stitch, the ring centre, or the post. */
@@ -86,7 +158,7 @@ export function anchorPoint(stitch, at) {
 // ---------- foundations ----------
 
 /** Half of a stitch top: its front loop (nearer you) or its back loop. */
-export function halfLoop(x, top, which, cls = 'top target') {
+function halfLoop(x, top, which, cls = 'top target') {
   return `<path class="${cls}" d="M${r(x - 20)},${top} A20,7 0 0 ${which === 'back' ? 1 : 0} ${r(x + 20)},${top}"/>`;
 }
 
@@ -95,11 +167,11 @@ export function halfLoop(x, top, which, cls = 'top target') {
  * post-stitch foundation: the post ('around') or the top ('insert').
  */
 /** The horizontal bar just below a stitch's top: the "third loop" of a {hdc}. */
-export function thirdLoop(x, top, cls = 'top target thin') {
+function thirdLoop(x, top, cls = 'top target thin') {
   return `<path class="${cls}" d="M${r(x - 17)},${top + 14} Q${x},${top + 20} ${r(x + 17)},${top + 14}"/>`;
 }
 
-export function rowFoundation(stitch, targets, aim = 'around', loop = null) {
+function rowFoundation(stitch, targets, aim = 'around', loop = null) {
   const f = stitch.foundation;
   if (f === 'rows') return rowsFoundation(targets);
   const top = LAYOUTS[f].top;
@@ -139,11 +211,10 @@ function rowsFoundation(targets) {
 /** The front strand of a stitch top, drawn over the hook so it looks inserted. */
 export function rowFront(stitch, at) {
   const f = stitch.foundation;
-  const top = f === 'rows' ? LAYOUTS.rows.below : LAYOUTS[f].top;
-  return halfLoop(targetX(at), top, 'front');
+  return { type: 'half', x: targetX(at), top: f === 'rows' ? LAYOUTS.rows.below : LAYOUTS[f].top, which: 'front' };
 }
 
-export const postFront = (at) =>
+const postFront = (at) =>
   `<rect class="post target" x="${targetX(at) - 8}" y="${LAYOUTS.post.top + 6}" width="16" height="${POST_H}" rx="7"/>`;
 
 /** Where the k-th chain from the hook sits in a foundation chain. */
@@ -153,7 +224,7 @@ export const chainLinkPos = (k) => ({ x: 210 - k * 24, y: LAYOUTS.chain.top });
  * made: chains made so far; shift: 0..1 slide one link to the left.
  * base: extra links made at the bottom of foundation stitches (fsc).
  */
-export function chainFoundation(made, shift = 0, base = []) {
+function chainFoundation(made, shift = 0, base = []) {
   const y = LAYOUTS.chain.top;
   const x0 = 210 - shift * 24;
   let s = '';
@@ -170,7 +241,7 @@ export function chainFoundation(made, shift = 0, base = []) {
  * The magic ring. radius shrinks when it closes; draw (0..1) draws the ring in;
  * sc = stitches worked into it so far; pull (0..1) lengthens the tail as it is pulled.
  */
-export function ringFoundation({ radius = 36, draw = 1, sc = 0, pull = 0, highlight = false } = {}) {
+function ringFoundation({ radius = 36, draw = 1, sc = 0, pull = 0, highlight = false } = {}) {
   const cx = W / 2;
   const cy = LAYOUTS.ring.top;
   const tailStart = { x: cx - radius * 0.55, y: cy + radius * 0.85 };
@@ -188,7 +259,7 @@ export function ringFoundation({ radius = 36, draw = 1, sc = 0, pull = 0, highli
 }
 
 /** The part of the ring the hook passes under when it goes into the ring. */
-export function ringFront() {
+function ringFront() {
   const cx = W / 2;
   const cy = LAYOUTS.ring.top;
   const p = (deg) => `${r(cx + Math.cos(rad(deg)) * 36)},${r(cy + Math.sin(rad(deg)) * 36)}`;
@@ -197,10 +268,10 @@ export function ringFront() {
 
 // ---------- finished stitches, air chains, strands ----------
 
-export const lerpPt = (p, q, k) => ({ x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k });
+export const lerpPt = (p, q, k) => ({ x: lerp(p.x, q.x, k), y: lerp(p.y, q.y, k), z: lerp(p.z || 0, q.z || 0, k) });
 
 /** A small front strand drawn over the hook when it goes into a stitch top or a chain. */
-export function pointFront(p, w = 11) {
+function pointFront(p, w) {
   return `<path class="top target thin" d="M${r(p.x - w)},${r(p.y)} A${w},${r(w * 0.42)} 0 0 0 ${r(p.x + w)},${r(p.y)}"/>`;
 }
 
@@ -256,7 +327,7 @@ function builtShape(b, top) {
 }
 
 /** Finished stitches. Ones only in `after` fade in with k; others move from their old shape. */
-export function builtMarkup(before, after, k) {
+function builtMarkup(before, after, k) {
   return after.map((b, i) => {
     const p = before[i];
     const top = p ? lerpPt(p.top, b.top, k) : b.top;
@@ -275,7 +346,7 @@ export function airLinkPos(st, k) {
   return { x: st.airBase.x + 2, y: st.airBase.y - 10 - k * 15 };
 }
 export const airLinkShape = (st) => (st.airDx ? { rx: 16, ry: 5.5 } : { rx: 5.5, ry: 8.5 });
-export function airMarkup(st, count, op = 1) {
+function airMarkup(st, count, op = 1) {
   if (!count || op <= 0.01) return '';
   const { rx, ry } = airLinkShape(st);
   let s = '';
@@ -287,7 +358,7 @@ export function airMarkup(st, count, op = 1) {
 }
 
 /** Butterfly strands: n chain strands over the gap; gather pinches them in the middle. */
-export function strandsMarkup(n, gather, lastOp = 1) {
+function strandsMarkup(n, gather, lastOp = 1) {
   const cx = targetX(0);
   const top = LAYOUTS.row.top;
   let s = '';
@@ -403,20 +474,49 @@ function freeMarkup(sc) {
       rx="${r(l.rx)}" ry="${r(l.ry)}" opacity="${r(l.op ?? 1)}"/>`).join('');
 }
 
+/** Turn a list of descriptors (a scene's `found` or `over`) into SVG. */
+function markup(list, stitch) {
+  return (list || []).map((d) => {
+    switch (d.type) {
+      case 'row': return rowFoundation(stitch, d.targets, d.aim, d.loop);
+      case 'chain': return chainFoundation(d.made, d.shift, d.base);
+      case 'ring': return ringFoundation(d);
+      case 'built': return builtMarkup(d.before, d.after, d.k);
+      case 'air': return airMarkup(d, d.count, d.op);
+      case 'strands': return strandsMarkup(d.n, d.gather, d.lastOp);
+      case 'half': return halfLoop(d.x, d.top, d.which);
+      case 'third': return thirdLoop(d.x, d.top);
+      case 'point': return pointFront(d.p, d.w);
+      case 'post': return postFront(d.at);
+      case 'ring-front': return ringFront();
+      default: return '';
+    }
+  }).join('');
+}
+
+function setLayer(svg, cache, cls, html) {
+  if (cache[cls] === html) return;
+  cache[cls] = html;
+  svg.querySelector(`.L-${cls}`).innerHTML = html;
+}
+
 /** Render a scene into the player's SVG layers. */
 export function drawScene(svg, sc, cache) {
-  const set = (cls, html) => {
-    if (cache[cls] === html) return;
-    cache[cls] = html;
-    svg.querySelector(`.L-${cls}`).innerHTML = html;
-  };
-  set('found', sc.found || '');
-  set('back', freeMarkup(sc) + legsMarkup(sc) + workingYarn(sc));
-  set('hook', hookMarkup(sc));
-  set('over', sc.over || '');
-  set('fx', sc.fx || '');
+  setLayer(svg, cache, 'found', markup(sc.found, sc.stitch));
+  setLayer(svg, cache, 'back', freeMarkup(sc) + legsMarkup(sc) + workingYarn(sc));
+  setLayer(svg, cache, 'hook', sc.pose ? hookMarkup(sc) : '');
+  setLayer(svg, cache, 'over', markup(sc.over, sc.stitch));
+  drawOverlay(svg, sc, cache);
   svg.querySelector('.L-hook').classList.toggle('faded', !!sc.faded);
 }
+
+/** Just the flat cards on top (the chart symbol, the repeat counter), as shown over the 3D view. */
+export function drawOverlay(svg, sc, cache) {
+  setLayer(svg, cache, 'fx', sc.fx || '');
+}
+
+/** A scene with nothing in it. */
+export const EMPTY = { found: [], over: [], loops: [], legs: [], free: [], fx: '' };
 
 /**
  * The player's SVG. A stitch with `zoom` ({ s, x, y }) is drawn s times larger

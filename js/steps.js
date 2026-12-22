@@ -3,12 +3,25 @@
 // Each step plays as a short motion clip (see js/motion.js): the hook moves,
 // yarn wraps over it and loops slide off. Autoplay runs through the steps;
 // tapping a step, a dot or the back/next buttons plays just that step.
+//
+// The picture is a 3D view you can drag to turn (js/stage3d.js, loaded when the
+// first stitch opens). Without WebGL it falls back to the flat SVG drawing.
 
 import { fill } from './stitches.js';
 import { prepare } from './motion.js';
-import { svgShell, drawScene } from './scene.js';
+import { svgShell, drawScene, drawOverlay, EMPTY } from './scene.js';
 
 const HOLD_MS = 900; // pause on the end of each step during autoplay
+const WAIT_3D_MS = 1500; // how long to wait for the 3D code before starting flat
+
+let stage3D; // a promise for the shared 3D stage, or null where it can't run
+const load3D = () => {
+  stage3D ||= import('./stage3d.js').then((m) => m.getStage()).catch((err) => {
+    console.warn('3D view unavailable, using the flat one', err);
+    return null;
+  });
+  return stage3D;
+};
 
 export function createPlayer(root, stitch, terms, { onFrame } = {}) {
   const frames = prepare(stitch);
@@ -18,6 +31,7 @@ export function createPlayer(root, stitch, terms, { onFrame } = {}) {
   root.innerHTML = `
     <div class="player">
       <div class="stage" role="button" tabindex="0" aria-label="Replay this step">${svgShell(stitch)}</div>
+      <button class="btn-view" hidden>Reset view</button>
       <p class="stage-hint">Tap the picture to replay a step</p>
       <div class="caption" aria-live="polite">
         <div class="caption-top"><span class="step-num"></span><span class="loops-badge"></span></div>
@@ -48,10 +62,15 @@ export function createPlayer(root, stitch, terms, { onFrame } = {}) {
   let hold = 0;
   let last = 0;
   let lastCount = null;
+  let view = null; // the 3D stage, once it's showing this stitch
+  let stopped = false;
 
   function paint() {
     const sc = frames[current].scene(t);
-    drawScene(svg, sc, cache);
+    if (view) {
+      view.draw(sc);
+      drawOverlay(svg, sc, cache);
+    } else drawScene(svg, sc, cache);
     if (sc.count !== lastCount) {
       lastCount = sc.count;
       badge.textContent = sc.count == null ? '' : `${sc.count} loop${sc.count === 1 ? '' : 's'} on hook`;
@@ -111,6 +130,7 @@ export function createPlayer(root, stitch, terms, { onFrame } = {}) {
 
   root.querySelector('.controls').addEventListener('click', (e) => {
     const act = e.target.closest('button')?.dataset.act;
+    if (act) started = true;
     if (act === 'prev') { setPlaying(false); show(current - 1); }
     if (act === 'next') { setPlaying(false); show(current + 1); }
     if (act === 'play') {
@@ -130,28 +150,78 @@ export function createPlayer(root, stitch, terms, { onFrame } = {}) {
   });
 
   const replay = () => { setPlaying(false); show(current); };
+  const resetBtn = root.querySelector('.btn-view');
+  const turn = (dYaw, dPitch) => { view.turn(dYaw, dPitch); resetBtn.hidden = false; };
+  resetBtn.addEventListener('click', () => { view.home(); resetBtn.hidden = true; stage.focus({ preventScroll: true }); });
   stage.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); replay(); }
+    const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (view && dir) { e.preventDefault(); turn(dir * 15, 0); }
   });
 
-  // tap replays; swipe left/right changes step
-  let x0 = null;
-  stage.addEventListener('pointerdown', (e) => { x0 = e.clientX; });
+  // Tap replays. Dragging turns the 3D view; on the flat one a swipe changes step.
+  // Vertical swipes are left to the page (touch-action), so it still scrolls.
+  let drag = null;
+  stage.addEventListener('pointerdown', (e) => {
+    if (drag || e.button) return;
+    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, moved: false };
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (drag?.id !== e.pointerId) return;
+    // on a touch screen only a sideways start turns the view; the rest is the page scrolling
+    const dy = e.pointerType === 'touch' ? 0 : e.clientY - drag.y0;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x0, dy) < 8) return;
+    drag.moved = true;
+    if (view) turn(-(e.clientX - drag.x) * 0.5, (e.clientY - drag.y) * 0.4);
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+  });
   stage.addEventListener('pointerup', (e) => {
-    if (x0 == null) return;
-    const dx = e.clientX - x0;
-    x0 = null;
-    if (Math.abs(dx) > 40) { setPlaying(false); show(current + (dx < 0 ? 1 : -1)); }
-    else replay();
+    if (drag?.id !== e.pointerId) return;
+    const dx = e.clientX - drag.x0;
+    const { moved } = drag;
+    drag = null;
+    if (!moved) replay();
+    else if (!view && Math.abs(dx) > 40) { setPlaying(false); show(current + (dx < 0 ? 1 : -1)); }
   });
+  stage.addEventListener('pointercancel', () => { drag = null; });
 
-  setPlaying(!reduceMotion);
-  show(0);
+  /** Switch from the flat drawing to the 3D one, keeping the moment being shown. */
+  function use3D(s) {
+    if (!s || stopped) return;
+    view = s;
+    drawScene(svg, { ...EMPTY, stitch }, cache);
+    stage.classList.add('is-3d');
+    view.attach(stage, stitch);
+    root.querySelector('.stage-hint').textContent = 'Tap to replay · drag to turn';
+    if (started) paint();
+  }
+
+  // hold the first step briefly while the 3D view loads, so it doesn't open flat
+  let started = false;
+  const start = () => {
+    if (started || stopped) return;
+    started = true;
+    setPlaying(!reduceMotion);
+    show(0);
+  };
+  label();
+  const loading = load3D().then((s) => { use3D(s); start(); });
+  setTimeout(start, WAIT_3D_MS);
 
   return {
     frames,
-    go: (i) => { setPlaying(false); show(i); },
-    stop: () => { cancelAnimationFrame(raf); clearTimeout(hold); playing = false; running = false; },
+    ready: loading, // settles once the 3D view is up, or known not to be available
+    go: (i) => { started = true; setPlaying(false); show(i); },
+    stop: () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(hold);
+      playing = false;
+      running = false;
+      stopped = true;
+      view?.detach();
+    },
     /** Draw step i at time t (0..1) without playing. Used for testing. */
     seek: (i, tt) => {
       cancelAnimationFrame(raf);

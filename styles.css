@@ -298,7 +298,18 @@ main { outline: none; max-width: 860px; margin: 0 auto; padding: 8px 16px 48px; 
 /* ---------- illustration (SVG) ----------
    The scene is redrawn every animation frame from js/scene.js, so nothing
    here uses CSS animations: they would restart on every frame. */
-.stage { cursor: pointer; }
+.player { position: relative; }
+.stage { cursor: pointer; position: relative; user-select: none; -webkit-user-select: none; }
+.stage.is-3d { cursor: grab; }
+.stage.is-3d:active { cursor: grabbing; }
+.stage-svg { display: block; }
+.stage-3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.is-3d .stage-svg { position: relative; pointer-events: none; }
+.btn-view {
+  position: absolute; top: 8px; right: 8px; min-height: 36px; padding: 6px 14px; border-radius: 999px;
+  border: 1.5px solid var(--line); background: var(--surface); color: var(--muted);
+  font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer;
+}
 .stage-hint { margin: 6px 0 0; text-align: center; font-size: .8rem; color: var(--muted); }
 .stage-svg .post { fill: var(--row); }
 .stage-svg .post.target { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2.5; }
