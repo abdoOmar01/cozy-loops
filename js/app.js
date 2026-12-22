@@ -158,7 +158,13 @@ function viewDetail(id) {
     </header>
 
     <section class="panel">
-      <h2>How to make it</h2>
+      <div class="panel-head">
+        <h2>How to make it</h2>
+        <div id="view-mode" class="seg" role="group" aria-label="Picture style">
+          <button data-view="2d">2D</button>
+          <button data-view="3d">3D</button>
+        </div>
+      </div>
       <div id="player"></div>
       <ol class="steps">
         ${s.steps.map((st, i) => `<li><button class="step" data-i="${i}">${esc(fill(st.cap, t))}</button></li>`).join('')}
@@ -185,6 +191,7 @@ function viewDetail(id) {
 
   const stepButtons = [...main.querySelectorAll('.step')];
   player = createPlayer(document.getElementById('player'), s, t, {
+    modeSwitch: document.getElementById('view-mode'),
     onFrame: (i) => stepButtons.forEach((b, k) => b.classList.toggle('active', k === i)),
   });
   document.getElementById('player').player = player; // handy for testing

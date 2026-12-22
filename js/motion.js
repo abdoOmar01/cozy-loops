@@ -37,7 +37,7 @@ function initialState(stitch) {
     gather: 0,
     high: false, // the hook is up at the top of a long loop (Solomon's knot)
     inserted: null, // where the hook went in, and what is drawn over it there
-    front: '',
+    front: null,
     into: null,
   };
 }
@@ -49,47 +49,42 @@ const cloneState = (s) => ({
   baseLinks: [...s.baseLinks],
 });
 
+/**
+ * Where an insert step goes: the hook's pose, the anchor (where the new stitch
+ * comes out of the work) and the strand drawn over the hook in the flat view.
+ * The anchor's `th` says what the yarn passes through there (see insideDepth).
+ */
 function insertTarget(stitch, st, step, at) {
   const a = G.HOOK_ANGLE;
-  const tip = (P, dy) => ({ x: P.x - 2, y: P.y + dy, a });
-  if (step.into === 'first' && st.built.length) {
-    const P = st.built[0].top;
-    return { pose: tip(P, 6), anchor: P, front: G.pointFront(P) };
-  }
-  if (step.into === 'chain' && st.air) {
-    const P = G.airLinkPos(st, 0);
-    return { pose: tip(P, 3), anchor: P, front: G.pointFront(P, 7) };
-  }
+  const place = (x, y, anchor, th, front, P = anchor) => ({
+    pose: { x, y, a, d3: G.insideDepth(th, P) }, anchor: { ...anchor, th }, front,
+  });
+  const point = (P, dy, th, w) => place(P.x - 2, P.y + dy, P, th, { type: 'point', p: P, w });
+  if (step.into === 'first' && st.built.length) return point(st.built[0].top, 6, 'cap', 11);
+  if (step.into === 'chain' && st.air) return point(G.airLinkPos(st, 0), 3, 'link', 7);
   if (step.into === 'knot' && st.built.length) {
     // the back strand near the top of the long loop just made
     const t = st.built.at(-1).top;
-    const P = { x: t.x, y: t.y + 14 };
-    return { pose: tip(P, 3), anchor: P, front: G.pointFront(P, 7) };
+    return point({ x: t.x, y: t.y + 14 }, 3, 'link', 7);
   }
   const f = stitch.foundation;
   if (step.into === 'link') {
     // a foundation stitch: into a chain, or into the chain at the bottom of the last stitch
-    const P = st.baseLinks.at(-1) || G.chainLinkPos(step.link || 0);
-    return { pose: tip(P, 3), anchor: P, front: G.pointFront(P, 12) };
+    return point(st.baseLinks.at(-1) || G.chainLinkPos(step.link || 0), 3, 'link', 12);
   }
-  if (f === 'ring') return { pose: G.pose('insert', stitch), anchor: G.anchorPoint(stitch, at), front: G.ringFront() };
+  const flat = G.pose('insert', stitch, at);
+  if (f === 'ring') return place(flat.x, flat.y, G.anchorPoint(stitch, at), 'ring', { type: 'ring-front' });
   const x = G.targetX(at);
   const top = G.LAYOUTS[f].top;
   const loop = step.loop || stitch.loopOnly;
-  if (loop === 'front') {
-    // under the front loop only: the tip comes out between the two loops
-    return { pose: { x: x - 2, y: top + 3, a }, anchor: { x, y: top + 5 }, front: G.halfLoop(x, top, 'front') };
-  }
-  if (loop === 'back') {
-    return { pose: { x: x - 2, y: top - 1, a }, anchor: { x, y: top - 4 }, front: G.halfLoop(x, top, 'back') };
-  }
-  if (loop === 'third') {
-    // under the horizontal bar just below the top (camel stitch)
-    return { pose: { x: x - 2, y: top + 16, a }, anchor: { x, y: top + 16 }, front: G.thirdLoop(x, top) };
-  }
+  // under the front loop only: the tip comes out between the two loops
+  if (loop === 'front') return place(x - 2, top + 3, { x, y: top + 5 }, 'front', { type: 'half', x, top, which: 'front' }, { x, y: top });
+  if (loop === 'back') return place(x - 2, top - 1, { x, y: top - 4 }, 'back', { type: 'half', x, top, which: 'back' }, { x, y: top });
+  // under the horizontal bar just below the top (camel stitch)
+  if (loop === 'third') return place(x - 2, top + 16, { x, y: top + 16 }, 'third', { type: 'third', x, top });
   // on the post foundation, a plain insert goes into the top of the stitch
   const anchor = f === 'post' ? { x, y: top + 1 } : G.anchorPoint(stitch, at);
-  return { pose: G.pose('insert', stitch, at), anchor, front: G.rowFront(stitch, at) };
+  return place(flat.x, flat.y, anchor, f === 'rows' ? 'spike' : 'both', G.rowFront(stitch, at));
 }
 
 /** The finished stitch made from `anchors`, leaning by the stitch's fan angle. */
@@ -101,17 +96,23 @@ function builtFor(stitch, st, anchors) {
     const b = st.airBase;
     return { kind, anchors: [b], top: { x: b.x + 2, y: b.y - 20 } };
   }
+  const th = anchors[0].th;
+  // how far in front of the row (or behind it) the stitch stands, for the 3D view
+  const z = (stitch.depths || [])[st.completions] ?? { 'post-front': 15, 'post-back': -15, spike: 18 }[th] ?? 0;
   const h = (stitch.heights || [])[st.completions] ?? stitch.builtH ?? stitch.facts.height ?? 1;
   const len = h * 15 + 4;
   const ang = (((stitch.fan || [])[st.completions] ?? 0) * Math.PI) / 180;
   const base = anchors.length > 1
     ? { x: anchors.reduce((s, p) => s + p.x, 0) / anchors.length, y: Math.max(...anchors.map((p) => p.y)) }
     : anchors[0];
+  // stitches fanned out from one place are only as wide as the gap between them
+  const gaps = (stitch.fan || []).slice(1).map((d, i) => Math.abs(d - stitch.fan[i])).filter((d) => d < 45);
+  const wide = Math.min(11, ...gaps.map((d) => len * Math.sin((d * Math.PI) / 360) * 1.05));
   let top = { x: base.x + Math.sin(ang) * len, y: base.y - Math.cos(ang) * len };
   // post stitches stand level with the row; spikes reach up to the row above
   if (stitch.foundation === 'post' && !ang) top = { x: base.x, y: G.LAYOUTS.post.top - len + 10 };
   if (stitch.foundation === 'rows') top = { x: base.x, y: G.LAYOUTS.rows.top - len + 3 };
-  return { kind, anchors: anchors.map((p) => ({ ...p })), top };
+  return { kind, anchors: anchors.map((p) => ({ ...p })), top, h, z, wide };
 }
 
 function advance(stitch, pre, fr) {
@@ -143,17 +144,19 @@ function advance(stitch, pre, fr) {
       Object.assign(st, { high: true, anchors: [G.anchorPoint(stitch, at)] });
       st.pose = rest();
       break;
-    case 'around':
+    case 'around': {
+      const anchor = { ...G.anchorPoint(stitch, at), th: `post-${s.side}` };
       Object.assign(st, {
-        pose: G.pose('around', stitch, at),
-        inserted: G.anchorPoint(stitch, at),
-        front: s.side === 'front' ? G.postFront(at) : '',
+        pose: { ...G.pose('around', stitch, at), d3: G.insideDepth(anchor.th, anchor) },
+        inserted: anchor,
+        front: s.side === 'front' ? { type: 'post', at } : null,
       });
       break;
+    }
     case 'pull-up': {
       const p = pre.inserted || G.anchorPoint(stitch, at);
       if (!st.anchors.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 2)) st.anchors.push(p);
-      Object.assign(st, { pose: rest({ long: s.long }), inserted: null, front: '' });
+      Object.assign(st, { pose: rest({ long: s.long }), inserted: null, front: null });
       break;
     }
     case 'pull-up-through': {
@@ -165,7 +168,7 @@ function advance(stitch, pre, fr) {
         st.built.push({ kind: 'slst', anchors: [p], top: p });
       }
       st.completions += 1;
-      Object.assign(st, { pose: rest(), anchors: [], inserted: null, front: '', into: null });
+      Object.assign(st, { pose: rest(), anchors: [], inserted: null, front: null, into: null });
       break;
     }
     case 'draw':
@@ -196,14 +199,18 @@ function advance(stitch, pre, fr) {
       break;
     case 'drop': {
       const p = G.toWorld(pre.pose, X0, 0);
-      Object.assign(st, { held: { x: p.x, y: p.y, a: pre.pose.a }, pose: G.pose('away', stitch) });
+      Object.assign(st, { held: { x: p.x, y: p.y, a: pre.pose.a, d3: { at: G.depth(pre.pose), s: X0 } }, pose: G.pose('away', stitch) });
       break;
     }
     case 'grab': {
       // the stitches' tops fold together into the popcorn
       const cx = st.built.reduce((s2, b) => s2 + b.top.x, 0) / st.built.length;
-      st.built = st.built.map((b) => ({ ...b, top: { x: cx + (b.top.x - cx) * 0.22, y: b.top.y - 3 } }));
-      Object.assign(st, { held: null, pose: rest(), inserted: null, front: '', into: null });
+      const mid = (st.built.length - 1) / 2;
+      st.built = st.built.map((b, i) => {
+        const out = 1 - ((i - mid) / mid) ** 2; // the middle ones puff out toward you
+        return { ...b, z: 30 * out, top: { x: cx + (b.top.x - cx) * 0.22, y: b.top.y - 3, z: 9 * out } };
+      });
+      Object.assign(st, { held: null, pose: rest(), inserted: null, front: null, into: null });
       break;
     }
     case 'strand':
@@ -226,7 +233,35 @@ function advance(stitch, pre, fr) {
 const loopsList = (n, firstKind = 'plain') =>
   Array.from({ length: n }, (_, i) => ({ s: X0 + i * DX, kind: i === 0 ? firstKind : 'plain' }));
 
-const tilt = (p, k) => ({ x: p.x, y: p.y + 3 * k, a: p.a + 8 * k });
+const tilt = (p, k) => {
+  const d = G.depth(p);
+  return { x: p.x, y: p.y + 3 * k, a: p.a + 8 * k, d3: { ...d, y: d.y + 2 * k, a: d.a + 5 * k } };
+};
+
+const NEW_OFF = -9; // 3D only: yarn caught while the hook is in a stitch sits right in its throat
+const isInside = (p) => !!p.d3?.inside;
+
+/**
+ * The hook's path in 3D from one pose to another. It backs out of a stitch the
+ * way it went in, rather than cutting straight through the yarn.
+ */
+function travel(from, to, t) {
+  const pts = [...G.wayIn(G.depth(from)).reverse(), ...G.wayIn(G.depth(to))];
+  const u = clamp(t) * (pts.length - 1);
+  const i = Math.min(pts.length - 2, Math.floor(u));
+  return G.lerpDepth(pts[i], pts[i + 1], ease(u - i));
+}
+
+/** Where the yarn of the live loop comes out of the work: the last thing made, if any. */
+function workEnd(st) {
+  if (st.air) {
+    const p = G.airLinkPos(st, st.air - 1);
+    return st.airDx ? { x: p.x + 12, y: p.y - 2, z: 0 } : { x: p.x, y: p.y - 9, z: 0 };
+  }
+  if (st.built.length) return st.built.at(-1).top;
+  if (st.made && !st.anchors.length) return { x: G.chainLinkPos(0).x + 11, y: G.chainLinkPos(0).y, z: 0 };
+  return null;
+}
 
 /**
  * Assemble a scene from the frame's states. `o` overrides parts of it:
@@ -237,6 +272,7 @@ function build(stitch, fr, o) {
   const { pre, post } = fr;
   const f = stitch.foundation;
   const sc = {
+    stitch,
     pose: o.pose || pre.pose,
     loops: o.loops || loopsList(pre.loops),
     wrap: o.wrap || null,
@@ -245,35 +281,44 @@ function build(stitch, fr, o) {
     legsOp: o.legsOp ?? 1,
     count: o.count ?? pre.loops,
     faded: !!o.faded,
-    over: o.over || '',
+    over: o.over ? [o.over] : [],
+    into: o.into || pre.inserted, // the anchor the hook is in, or on its way into
     fx: o.fx || '',
   };
+  // the live loop hangs from the last thing made; a finished step hands over to the next
+  const [e0, e1] = [workEnd(pre), workEnd(post)];
+  const moved = !!e0 !== !!e1 || (e0 && Math.hypot(e0.x - e1.x, e0.y - e1.y) > 0.5) || post.made !== pre.made;
+  const turnover = moved ? o.turn ?? o.builtK ?? 0 : 0;
+  sc.necks = [
+    e0 && turnover < 1 && { from: e0, op: 1 - turnover, old: true },
+    e1 && turnover > 0 && { from: e1, op: turnover, old: false },
+  ].filter(Boolean);
   const held = o.held !== undefined ? o.held : pre.held;
-  if (held) sc.free.push({ x: held.x, y: held.y, a: held.a, rx: 7, ry: 17, kind: 'new' });
+  if (held) sc.free.push({ x: held.x, y: held.y, a: held.a, rx: 7, ry: 17, kind: 'new', d3: held.d3 });
 
   const k = o.builtK ?? 0;
+  const built = { type: 'built', before: pre.built, after: k > 0 ? post.built : pre.built, k };
   if (f === 'chain') {
-    sc.found = G.chainFoundation(o.made ?? pre.made, o.shift || 0, pre.baseLinks)
-      + G.builtMarkup(pre.built, k > 0 ? post.built : pre.built, k);
+    sc.found = [{ type: 'chain', made: o.made ?? pre.made, shift: o.shift || 0, base: pre.baseLinks }, built];
   } else if (f === 'ring') {
-    sc.found = G.ringFoundation({
+    sc.found = [{
+      type: 'ring',
       radius: o.radius ?? (pre.ringClosed ? 10 : 36),
       draw: o.draw ?? (pre.ringDrawn ? 1 : 0),
       sc: pre.ringSc,
       pull: o.pull ?? (pre.ringClosed ? 1 : 0),
       highlight: !!o.highlight,
-    });
+    }];
   } else {
-    const targets = o.targets ?? [fr.at];
-    const airOp = post.air < pre.air ? 1 - k : 1;
-    sc.found = G.rowFoundation(stitch, targets, fr.aim, fr.loop)
-      + G.builtMarkup(pre.built, k > 0 ? post.built : pre.built, k)
-      + G.airMarkup(pre, pre.air, airOp);
+    sc.found = [
+      { type: 'row', targets: o.targets ?? [fr.at], aim: fr.aim, loop: fr.loop },
+      built,
+      { type: 'air', airBase: pre.airBase, airDx: pre.airDx, count: pre.air, op: post.air < pre.air ? 1 - k : 1 },
+    ];
   }
   if (stitch.strands) {
-    const n = o.strands ?? pre.strands;
     const g = lerp(pre.gather, post.gather, o.gatherK ?? 0);
-    sc.over += G.strandsMarkup(n, g, o.lastStrandOp ?? 1);
+    sc.over.push({ type: 'strands', n: o.strands ?? pre.strands, gather: g, lastOp: o.lastStrandOp ?? 1 });
   }
   if (!sc.loops.length && !sc.wrap) {
     if (held) sc.yarnFrom = G.toWorld({ ...held }, 0, 16);
@@ -310,8 +355,9 @@ function clipInsert(stitch, fr, t) {
   const pose = t < 0.55
     ? lerpPose(pre.pose, approach, ease(seg(t, 0, 0.55)))
     : lerpPose(approach, post.pose, ease(seg(t, 0.55, 1)));
+  pose.d3 = travel(pre.pose, post.pose, t);
   const n = t > 0.85 ? post.loops : pre.loops; // a picked-up loop joins the hook at the end
-  return build(stitch, fr, { pose, loops: loopsList(n), count: n, over: t > 0.3 ? post.front : '', highlight: true });
+  return build(stitch, fr, { pose, loops: loopsList(n), count: n, over: t > 0.3 ? post.front : null, into: post.inserted, highlight: true });
 }
 
 function clipLengthen(stitch, fr, t) {
@@ -327,12 +373,14 @@ function clipAround(stitch, fr, t) {
   const pose = t < 0.45
     ? lerpPose(pre.pose, approach, ease(seg(t, 0, 0.45)))
     : lerpPose(approach, post.pose, ease(seg(t, 0.45, 1)));
-  return build(stitch, fr, { pose, over: post.front });
+  pose.d3 = travel(pre.pose, post.pose, t);
+  return build(stitch, fr, { pose, over: post.front, into: post.inserted });
 }
 
 function clipPullUp(stitch, fr, t) {
   const { pre, post } = fr;
   const A = 0.3;
+  const inside = isInside(pre.pose);
   if (t < A) {
     const slide = ease(seg(t, 0, A * 0.6));
     const p = ease(seg(t, 0.04, A));
@@ -340,15 +388,20 @@ function clipPullUp(stitch, fr, t) {
     return build(stitch, fr, {
       pose: tilt(pre.pose, Math.sin(Math.PI * seg(t, 0, A))),
       loops,
-      wrap: { s: X0, p },
+      wrap: { s: X0, p, off: inside ? NEW_OFF : 0 },
       over: pre.front,
       count: pre.loops + (p > 0.6 ? 1 : 0),
       highlight: true,
     });
   }
+  const k = seg(t, A, 1);
+  const pose = lerpPose(pre.pose, post.pose, ease(k));
+  pose.d3 = travel(pre.pose, post.pose, k);
+  const loops = loopsList(post.loops, 'new');
+  loops[0].off = inside ? lerp(NEW_OFF, 0, ease(k)) : 0;
   return build(stitch, fr, {
-    pose: lerpPose(pre.pose, post.pose, ease(seg(t, A, 1))),
-    loops: loopsList(post.loops, 'new'),
+    pose,
+    loops,
     legs: post.anchors,
     over: pre.front,
     count: post.loops,
@@ -373,12 +426,16 @@ function pullThrough(stitch, fr, t, { n, hasYo }) {
   const dh = Math.min(delta * 0.5, 46) * q * (1 - c);
   let pose = { x: base.x + dir.x * dh, y: base.y + dir.y * dh, a: base.a };
   if (hasYo && t < A) pose = tilt(base, Math.sin(Math.PI * seg(t, 0, A)));
+  const inside = isInside(pre.pose);
+  const d3 = inside ? travel(pre.pose, post.pose, seg(t, A, 1)) : G.depth(base);
+  pose.d3 = hasYo && t < A ? G.depth(tilt({ ...base, d3 }, Math.sin(Math.PI * seg(t, 0, A)))) : G.slide3(d3, dh);
 
   const loops = [];
   const free = [];
   let wrap = null;
-  if (hasYo && t < A) wrap = { s: X0, p: ease(seg(t, 0.04, A)) };
-  else loops.push({ s: X0, kind: 'new' });
+  const newOff = inside ? lerp(NEW_OFF, 0, ease(seg(t, A, 1))) : 0;
+  if (hasYo && t < A) wrap = { s: X0, p: ease(seg(t, 0.04, A)), off: newOff };
+  else loops.push({ s: X0, kind: 'new', off: newOff });
 
   // where dropped loops go, and what they turn into
   const tipW = G.toWorld(pose, 0, 0);
@@ -411,11 +468,12 @@ function pullThrough(stitch, fr, t, { n, hasYo }) {
       } else {
         const dq = ease(clamp(-s / 34));
         const pt = lerpPt(tipW, target, dq);
+        const d = { at: pose.d3, s: 0, k: dq, to: { x: target.x, y: target.y, z: morph ? 0 : 10 }, morph };
         if (morph) {
-          free.push({ ...pt, a: lerp(pose.a, morph.a, dq), rx: lerp(6, morph.rx, dq), ry: lerp(14, morph.ry, dq), kind: 'new' });
+          free.push({ ...pt, a: lerp(pose.a, morph.a, dq), rx: lerp(6, morph.rx, dq), ry: lerp(14, morph.ry, dq), kind: 'new', d3: d });
           if (morph.shift) shift = dq;
         } else if (dq < 1) {
-          free.push({ ...pt, a: pose.a, rx: 6 * (1 - dq * 0.5), ry: 14 * (1 - dq * 0.5), op: 1 - dq, kind: 'through' });
+          free.push({ ...pt, a: pose.a, rx: 6 * (1 - dq * 0.5), ry: 14 * (1 - dq * 0.5), op: 1 - dq, kind: 'through', d3: d });
         }
       }
     } else {
@@ -435,6 +493,7 @@ function pullThrough(stitch, fr, t, { n, hasYo }) {
     legsOp: completes ? 1 - ease(seg(t, 0.6, 0.95)) : 1,
     builtK: k,
     gatherK: k,
+    turn: morph ? ease(seg(t, 0.4, 0.75)) : k, // a chain takes over sooner than a tall stitch
     shift,
     count: onHook,
   });
@@ -448,7 +507,7 @@ function clipSlipStitch(stitch, fr, t) {
     const sub = { ...fr, post: { ...mid, loops: 2 } };
     return clipPullUp(stitch, sub, t / 0.55);
   }
-  const sub = { ...fr, pre: { ...pre, ...mid, front: '' }, post };
+  const sub = { ...fr, pre: { ...pre, ...mid, front: null }, post };
   return pullThrough(stitch, sub, (t - 0.55) / 0.45, { n: 1, hasYo: false });
 }
 
@@ -473,14 +532,18 @@ function clipGrab(stitch, fr, t) {
     return build(stitch, fr, {
       loops: [],
       held: null,
-      free: [{ ...p, a: lerp(pre.held.a, pre.pose.a, k), rx: lerp(7, 6, k), ry: lerp(17, 14, k), kind: 'new' }],
+      free: [{ ...p, a: lerp(pre.held.a, pre.pose.a, k), rx: lerp(7, 6, k), ry: lerp(17, 14, k), kind: 'new',
+        d3: { ...pre.held.d3, k, onto: { at: G.depth(pre.pose), s: X0 + NEW_OFF } } }],
       over: pre.front,
       count: 0,
     });
   }
+  const k = seg(t, A, 1);
+  const pose = lerpPose(pre.pose, post.pose, ease(k));
+  pose.d3 = travel(pre.pose, post.pose, k);
   return build(stitch, fr, {
-    pose: lerpPose(pre.pose, post.pose, ease(seg(t, A, 1))),
-    loops: loopsList(1, 'new'),
+    pose,
+    loops: [{ s: X0, kind: 'new', off: lerp(NEW_OFF, 0, ease(k)) }],
     held: null,
     builtK: ease(seg(t, A, 1)),
     count: 1,

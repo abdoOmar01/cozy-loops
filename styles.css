@@ -115,6 +115,8 @@ main { outline: none; max-width: 860px; margin: 0 auto; padding: 8px 16px 48px; 
 }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
 
+.seg[hidden] { display: none; }
+
 .btn-round {
   width: 40px; height: 40px; flex: none; border-radius: 50%; border: 0; background: var(--surface-2);
   display: grid; place-items: center; cursor: pointer; color: var(--accent);
@@ -253,7 +255,13 @@ main { outline: none; max-width: 860px; margin: 0 auto; padding: 8px 16px 48px; 
 .step-num { font-weight: 800; color: var(--accent); font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; }
 .loops-badge { font-size: .8rem; font-weight: 700; background: var(--surface-2); padding: 3px 10px; border-radius: 999px; color: var(--muted); }
 .step-text { margin: 6px 0 0; font-size: 1.05rem; }
-.controls { display: flex; justify-content: center; gap: 12px; padding: 6px 0 4px; }
+.controls {
+  /* equal side columns centre the three buttons; on narrow screens the left one gives way to Slow */
+  display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, auto) minmax(max-content, 1fr);
+  align-items: center; gap: 12px; padding: 6px 0 4px;
+}
+.controls [data-act="prev"] { grid-column: 2; }
+@media (max-width: 345px) { .controls { gap: 6px; } }
 .btn-icon {
   width: 48px; height: 48px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--surface);
   display: grid; place-items: center; cursor: pointer;
@@ -295,10 +303,24 @@ main { outline: none; max-width: 860px; margin: 0 auto; padding: 8px 16px 48px; 
 .key-item .sym { width: 100%; height: 84px; color: var(--accent); }
 .key-name { font-weight: 700; font-size: .85rem; line-height: 1.25; }
 
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.panel-head h2 { margin: 0; }
+
 /* ---------- illustration (SVG) ----------
    The scene is redrawn every animation frame from js/scene.js, so nothing
    here uses CSS animations: they would restart on every frame. */
-.stage { cursor: pointer; }
+.player { position: relative; }
+.stage { cursor: pointer; position: relative; user-select: none; -webkit-user-select: none; }
+.stage.is-3d { cursor: grab; }
+.stage.is-3d:active { cursor: grabbing; }
+.stage-svg { display: block; }
+.stage-3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.is-3d .stage-svg { position: relative; pointer-events: none; }
+.btn-view {
+  position: absolute; top: 8px; right: 8px; min-height: 36px; padding: 6px 14px; border-radius: 999px;
+  border: 1.5px solid var(--line); background: var(--surface); color: var(--muted);
+  font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer;
+}
 .stage-hint { margin: 6px 0 0; text-align: center; font-size: .8rem; color: var(--muted); }
 .stage-svg .post { fill: var(--row); }
 .stage-svg .post.target { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2.5; }
@@ -334,14 +356,13 @@ main { outline: none; max-width: 860px; margin: 0 auto; padding: 8px 16px 48px; 
 .L-hook.faded { opacity: .35; }
 
 .btn-slow {
-  position: absolute; right: 0; top: 50%; translate: 0 -50%;
+  justify-self: end;
   display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 6px 12px;
   border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface);
   font-size: .85rem; font-weight: 700; color: var(--muted); cursor: pointer;
 }
 .btn-slow svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 .btn-slow[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-.controls { position: relative; }
 
 @media (prefers-reduced-motion: reduce) {
   .L-hook { transition: none; }
