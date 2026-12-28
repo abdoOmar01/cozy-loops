@@ -4,14 +4,18 @@
 // does for crochet. The state between two movements is plain data: which stitches
 // are on the left needle, the right needle and the cable needle, and the columns
 // of fabric they stand on. layout() places a state in the picture, and a clip
-// blends the layout before a movement into the one after it.
+// blends the layout before a movement into the one after it. The yarn to the ball is
+// a Rope (js/yarn.js), so it trails behind and settles.
 //
 // A needle is a pose { x, y, a }: its tip, and the angle of the shaft from the tip
-// toward the handle. A stitch sits at a distance `s` along the shaft.
+// toward the handle. A stitch sits at a distance `s` along the shaft. Needles are
+// rigid: they have a knob at the end and grain along the shaft, so when one slides
+// through its stitches you see it slide.
 
 import { chartCard, drawOverlay, setLayer } from './scene.js';
 import { sequence } from './motion.js';
 import { movements } from './knitting.js';
+import { clamp, ease, lerp, mix, pathLength, r, Rope, seg, smooth, soften, strand, track } from './yarn.js';
 
 const G = 22; // spacing between stitches
 const FIRST = 18; // first stitch's distance from the needle tip
@@ -19,21 +23,30 @@ const ROW = 14; // height of one row of fabric
 const MID = 180; // where the two needles meet
 const NEEDLE_Y = 88;
 const DROP = 26; // from the needle down to the fabric
-const REACH = 50; // how far the right needle goes through a stitch
+const REACH = 38; // how far the right needle goes through a stitch
+const NEEDLE = 184; // length of a needle, to its knob
+const ROWS = 11; // rows of fabric: enough to run out of the picture
+const WRAP = 14; // where along the right needle new yarn is caught
 
-const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-const ease = (t) => { const k = clamp(t); return k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; };
-const seg = (t, a, b) => ease(clamp((t - a) / (b - a)));
-const lerp = (a, b, k) => a + (b - a) * k;
 const mixPt = (p, q, k) => ({ x: lerp(p.x, q.x, k), y: lerp(p.y, q.y, k) });
 const mixPose = (p, q, k) => ({ ...mixPt(p, q, k), a: lerp(p.a, q.a, k) });
-const r = (n) => Math.round(n * 10) / 10;
 const mean = (list) => list.reduce((s, v) => s + v, 0) / list.length;
 
 /** The point at distance s along a needle. */
 const along = (p, s) => {
   const a = (p.a * Math.PI) / 180;
   return { x: p.x + Math.cos(a) * s, y: p.y + Math.sin(a) * s };
+};
+/** The same, `side` away from the middle of the shaft, as [x, y]. */
+const beside = (p, s, side) => {
+  const a = (p.a * Math.PI) / 180;
+  return [p.x + Math.cos(a) * s - Math.sin(a) * side, p.y + Math.sin(a) * s + Math.cos(a) * side];
+};
+const xy = (p) => [p.x, p.y];
+/** How far the needle's tip is past point g, measured along the needle. */
+const past = (pose, g) => {
+  const a = (pose.a * Math.PI) / 180;
+  return (g.x - pose.x) * Math.cos(a) + (g.y - pose.y) * Math.sin(a);
 };
 
 // ---------- state ----------
@@ -52,7 +65,7 @@ function initialState(stitch) {
   // stitches on the right needle have already been worked in this row, so they're a row taller
   const add = (ch, idx) => {
     const id = st.next++;
-    st.cols[id] = { idx, z: 0, rows: Array.from({ length: idx < 0 ? 6 : 5 }, (_, i) => ({ tex: TEXTURE[ch](i) })) };
+    st.cols[id] = { idx, z: 0, rows: Array.from({ length: idx < 0 ? ROWS + 1 : ROWS }, (_, i) => ({ tex: TEXTURE[ch](i) })) };
     return { id, roots: [id], kind: 'old' };
   };
   st.left = [...left].map((ch, i) => add(ch, i));
@@ -174,7 +187,7 @@ const FINGER = { x: 76, y: 52 };
 // where along it the thumb's loop goes round it (below 0: not in the loop).
 const CO = {
   rest: { x: 172, y: 100, a: 4, off: 0, loop: -30 },
-  below: { x: 142, y: 206, a: 24, off: 24, loop: -6 },
+  below: { x: 142, y: 194, a: 24, off: 24, loop: -6 },
   thumb: { x: 112, y: 150, a: 36, off: 48, loop: 44 },
   over: { x: 116, y: 26, a: 58, off: 124, loop: 148 },
   finger: { x: 104, y: 46, a: 54, off: 108, loop: 128 },
@@ -192,7 +205,7 @@ function gap(tgt) {
 /** The right needle, its tip d past the gap. */
 function inPose(tgt, d) {
   const p = gap(tgt);
-  const a = tgt.how === 'purl' ? 24 : 30;
+  const a = tgt.how === 'purl' ? 20 : 26;
   return { ...along({ ...p, a }, -d), a };
 }
 
@@ -214,8 +227,13 @@ function layout(st) {
   }
   if (st.co) { R = CO[st.co]; off = R.off; }
   const at = {};
-  st.left.forEach((l, i) => { at[l.id] = { on: 'L', s: FIRST + G * i }; });
-  [...st.pend, ...st.right].forEach((l, i) => { at[l.id] = { on: 'R', s: FIRST + off + G * i }; });
+  // stitches bunch up when there are many on a needle
+  const place = (list, on, from) => {
+    const gap = Math.min(G, (NEEDLE - 18 - from) / Math.max(1, list.length - 1));
+    list.forEach((l, i) => { at[l.id] = { on, s: from + gap * i }; });
+  };
+  place(st.left, 'L', FIRST);
+  place([...st.pend, ...st.right], 'R', FIRST + off);
   const heldX = st.held.length ? mean(st.held.map((l) => colX(st.cols[l.roots[0]], st.pan))) : MID;
   const H = { x: heldX + 34, y: st.heldAt === 'back' ? 66 : 114, a: st.heldAt === 'back' ? 176 : 184 };
   st.held.forEach((l, i) => { at[l.id] = { on: 'H', s: 23 + G * i }; });
@@ -235,7 +253,9 @@ const colX = (col, pan) => MID - G / 2 - G * col.idx + G * pan;
  *   foot       { stitchId: point } for stitches not standing on their columns yet
  *   op         { stitchId: 0..1 }
  *   grow       { cols, k } columns whose top row is new, and how tall it is so far (0..1)
- *   wrap       { s, p } yarn going around the right needle
+ *   wind       yarn on its way round the right needle, from wind(): the loop it makes
+ *              ({ front, back }), where it leaves for the ball, and what is `behind`
+ *   ball       where the yarn leaves the picture; `side` 1 puts it in front of the work
  */
 function build(stitch, st, o = {}) {
   const base = layout(st);
@@ -293,20 +313,89 @@ function build(stitch, st, o = {}) {
     return { ...l, ...p, foot, feet, on: on[l.id], op: o.op?.[l.id] ?? 1, z: l.roots.length ? Math.max(...l.roots.map((id) => st.cols[id].z)) : 0, scale: o.scale?.[l.id] ?? 1 };
   });
 
-  return {
+  const sc = {
     stitch, st, L, R, H, loops, tops, pan,
     order: o.order || (st.tgt ? (st.tgt.out && st.tgt.how === 'purl' ? 'tbl' : st.tgt.out ? 'knit' : st.tgt.how) : 'purl'),
     split: o.split ?? (st.tgt?.how === 'knit' && !st.tgt.out ? REACH : 0),
     grow: o.grow || { cols: [], k: 1 },
-    wrap: o.wrap === undefined ? (st.wrapped ? { s: 15, p: 1 } : null) : o.wrap,
-    yarnK: o.yarnK ?? (st.yarn === 'front' ? 1 : 0),
-    yarnOver: o.yarnOver,
+    ball: o.ball || (st.yarn === 'front' ? BALL.front : BALL.back),
+    side: o.side ?? (st.yarn === 'front' ? 1 : 0),
     showHeld: !!st.held.length || !!o.showHeld,
     co: o.co,
     fx: o.fx || '',
     flip: o.flip ?? 1,
     count: o.count ?? st.left.length + st.right.length + st.held.length,
+    slack: o.slack ?? 0.05,
+    spread: o.spread ?? (st.tgt && !st.tgt.out ? 1 : 0),
+    link: o.link ?? (st.pend.length ? 1 : 0),
   };
+  if (o.skip) sc.skip = o.skip;
+  sc.wind = o.wind ? o.wind(sc) : st.wrapped ? wind(sc, wrapGuide(sc, 1), 1) : null;
+  return sc;
+}
+
+// ---------- the working yarn ----------
+
+// where the yarn leaves the picture: up behind the work, or down in front of it
+const BALL = { back: [272, -10], front: [244, 252] };
+
+/** From behind the work to the front (k = 0..1): round the needle tips, never through the stitches. */
+const swing = (k) => track(k, [[0, BALL.back], [0.36, [116, -16]], [0.56, [-14, 70]], [0.76, [70, 254]], [1, BALL.front]]);
+const SWUNG = 0.36; // the moment it passes between the tips
+
+/** Where the working yarn leaves the last stitch made. */
+function yarnStart(sc) {
+  const last = sc.st.pend[0] || sc.st.right[0];
+  const l = last && sc.loops.find((q) => q.id === last.id && q.op > 0.4);
+  if (l) return [l.foot.x - (l.yo ? 4 : 5), l.foot.y - (l.yo ? 4 : 0)];
+  return beforeLast(sc);
+}
+
+/** Where the yarn comes from: the last stitch on the needle, leaving out any in `skip`. */
+function beforeLast(sc, skip = sc.skip) {
+  const list = [...sc.st.pend, ...sc.st.right].filter((l) => !skip?.includes(l.id));
+  const l = list.length && sc.loops.find((q) => q.id === list[0].id);
+  if (l) return [l.foot.x - 5, l.foot.y];
+  const first = Object.entries(sc.st.cols).sort(([, a], [, b]) => a.idx - b.idx)[0];
+  return first ? [sc.tops[first[0]].x + 10, sc.tops[first[0]].y + 3] : [MID, NEEDLE_Y + DROP];
+}
+
+/**
+ * Where the hand guiding the yarn is, during a wrap (t = 0..1). To knit, it takes the
+ * yarn behind the needle, round the tip and back over the front. To purl, it goes over
+ * the top from the front and comes back underneath.
+ */
+function wrapGuide(sc, t) {
+  const a = beforeLast(sc);
+  const [x, y] = xy(along(sc.R, WRAP));
+  const keys = sc.st.tgt?.how === 'purl'
+    ? [[0, a], [0.14, [a[0] + 2, a[1] + 26]], [0.34, [x - 22, y + 38]], [0.5, [x - 38, y - 26]], [0.64, [x - 24, y + 12]], [1, [x + 34, y + 62]]]
+    : [[0, a], [0.16, [a[0] - 2, a[1] - 52]], [0.34, [x + 2, y - 50]], [0.5, [x - 40, y - 15]], [0.68, [x - 6, y - 44]], [1, [x + 48, y - 40]]];
+  return track(t, keys);
+}
+
+/**
+ * Yarn going round the right needle, from the last stitch to the guide q.
+ * kc (0..1): how far it has closed on the needle, from a straight strand.
+ * m (0..1): how far that loop has become the stitch `to`, drawn through or let down.
+ */
+function wind(sc, q, kc, { m = 0, to = null, s = WRAP, purl = sc.st.tgt?.how === 'purl' } = {}) {
+  const a = beforeLast(sc);
+  const { R } = sc;
+  const low = beside(R, s, 6.5);
+  const top = beside(R, s + (purl ? 0 : 3), -6.8);
+  const front = [a, mix(a, low, 0.55), low, beside(R, s + 1.5, 0), top];
+  const back = purl
+    ? [top, beside(R, s - 5, -1), beside(R, s - 4, 7), mix(beside(R, s - 4, 7), q, 0.5), q]
+    : [top, mix(top, q, 0.25), mix(top, q, 0.5), mix(top, q, 0.75), q];
+  const flat = (i) => mix(a, q, i / 8);
+  const shape = { front: front.map((p, i) => mix(flat(i), p, kc)), back: back.map((p, i) => mix(flat(i + 4), p, kc)) };
+  if (to) {
+    const end = legs(to);
+    shape.front = shape.front.map((p, i) => mix(p, end.front[i], m));
+    shape.back = shape.back.map((p, i) => mix(p, end.back[i], m));
+  }
+  return { ...shape, from: a, id: to?.id, s, behind: kc <= 0 && !purl, before: kc <= 0 && purl };
 }
 
 // ---------- clips ----------
@@ -331,7 +420,7 @@ function blend(stitch, pre, post, k, o = {}) {
       at[id] = k < 0.5 ? p : q;
       const n = { L, R, H };
       const m = mixPt(along(n[p.on], p.s), along(n[q.on], q.s), k);
-      pos[id] ||= { x: m.x, y: m.y };
+      pos[id] ||= { x: m.x, y: m.y - 5 * Math.sin(Math.PI * k) };
     }
   }
   return build(stitch, post, { pan: lerp(pre.pan, post.pan, k), ...o, L, R, H, at: { ...at, ...o.at }, pos });
@@ -339,68 +428,96 @@ function blend(stitch, pre, post, k, o = {}) {
 
 function clipInsert(stitch, pre, post, t) {
   const tgt = post.tgt;
-  const a = seg(t, 0, 0.45);
-  const b = seg(t, 0.45, 1);
-  // coming from an earlier loop (kfb), the needle first leaves the front of the stitch
-  const start = layout(pre).R;
-  const aim = inPose(tgt, 2);
-  if (tgt.how === 'tbl') { aim.y += 2; }
-  const R = b > 0 ? inPose(tgt, lerp(2, REACH, b)) : mixPose(start, aim, a);
-  return blend(stitch, pre, post, b, {
-    L: mixPose(layout(pre).L, WORK_L, a),
+  const from = layout(pre);
+  const ready = inPose(tgt, 0);
+  if (tgt.how === 'tbl') ready.y += 2;
+  // draws back a touch, dips to the stitch and slides through, all in one go
+  const R = track(t, [
+    [0, from.R],
+    [0.16, { x: from.R.x + 5, y: from.R.y + 1, a: from.R.a + 3 }],
+    [0.54, ready],
+    [1, inPose(tgt, REACH)],
+  ]);
+  const d = clamp(past(R, gap(tgt)), 0, REACH);
+  const k = t > 0.3 ? d / REACH : 0;
+  return blend(stitch, pre, post, k, {
+    L: mixPose(from.L, WORK_L, seg(t, 0.05, 0.75)),
     R,
-    split: tgt.how === 'knit' ? lerp(2, REACH, b) : 0,
+    split: tgt.how === 'knit' ? d * (t > 0.3 ? 1 : 0) : 0,
     order: tgt.how,
+    spread: seg(t, 0.5, 0.95),
   });
 }
 
 function clipWrap(stitch, pre, post, t) {
-  return build(stitch, post, { wrap: { s: 15, p: ease(t) } });
+  // the needle leans into the yarn as it comes round
+  const lean = Math.sin(Math.PI * seg(t, 0.3, 1));
+  const { R } = layout(post);
+  return build(stitch, post, {
+    R: { x: R.x - lean, y: R.y + 1.5 * lean, a: R.a - 2 * lean },
+    wind: (sc) => wind(sc, wrapGuide(sc, t), seg(t, 0.47, 0.72)),
+    slack: 0.05 + 0.07 * Math.sin(Math.PI * t),
+  });
 }
 
 function clipPull(stitch, pre, post, t) {
   const tgt = pre.tgt;
   const purl = tgt.how === 'purl';
-  const a = seg(t, 0, 0.55);
-  const b = seg(t, 0.55, 1);
   const from = layout(pre);
   const to = layout(post);
   const fresh = post.pend[0];
-  const d = lerp(REACH, 4, a);
-  const R = b > 0 ? mixPose(inPose(tgt, 4), to.R, b) : inPose(tgt, d);
-  const at = { [fresh.id]: { on: 'R', s: lerp(15, FIRST, b) } };
+  const R = track(t, [[0, from.R], [0.56, inPose(tgt, 5)], [1, to.R]]);
+  const d = t < 0.56 ? clamp(past(R, gap(tgt)), 0, REACH) : 0;
+  const a = clamp((REACH - d) / (REACH - 5));
+  const at = { [fresh.id]: { on: 'R', s: lerp(WRAP, FIRST, seg(t, 0.3, 1)) } };
   [...pre.pend, ...pre.right].forEach((l) => { at[l.id] = { on: 'R', s: lerp(from.at[l.id].s, to.at[l.id].s, a) }; });
+  const m = seg(t, 0, 0.62);
+  const guide = wrapGuide(build(stitch, pre), 1);
   return build(stitch, post, {
     R, at,
-    split: tgt.how === 'knit' ? (b > 0 ? 0 : d) : 0,
-    order: purl ? (a < 0.75 ? 'purl' : 'tbl') : tgt.how === 'tbl' && a < 0.8 ? 'tbl' : 'knit',
+    split: tgt.how === 'knit' ? d : 0,
+    order: purl ? (a < 0.8 ? 'purl' : 'tbl') : tgt.how === 'tbl' && a < 0.85 ? 'tbl' : 'knit',
+    wind: (sc) => (m < 1 ? wind(sc, guide, 1, { m, to: sc.loops.find((l) => l.id === fresh.id), s: at[fresh.id].s, purl }) : null),
+    skip: [fresh.id],
+    link: m,
+    spread: 1 - seg(t, 0.4, 1),
   });
 }
 
 function clipOff(stitch, pre, post, t) {
   const old = targets(pre);
   const a = seg(t, 0, 0.5);
-  const k = seg(t, 0.3, 1);
+  const k = seg(t, 0.22, 1);
   const from = layout(pre);
-  const L = mixPose(from.L, REST_L, k);
+  const L = track(t, [[0, from.L], [0.3, { ...from.L, x: from.L.x - 7, y: from.L.y + 1 }], [1, REST_L]]);
+  const R = track(t, [[0, from.R], [0.4, { x: from.R.x + 9, y: from.R.y - 5, a: from.R.a - 3 }], [1, REST_R]]);
   const at = {};
-  const op = {};
   const weight = {};
   const foot = {};
   old.forEach((l, i) => {
-    at[l.id] = { on: 'L', s: lerp(FIRST + G * i, -7 - 3 * (old.length - 1 - i), a) };
-    op[l.id] = 1 - seg(t, 0.45, 0.8);
+    at[l.id] = { on: 'L', s: lerp(FIRST + G * i, -5 - 3 * (old.length - 1 - i), a) };
     weight[l.id] = 1 - k;
   });
   const g = gap(pre.tgt);
   const oldPos = old.map((l) => along(L, at[l.id].s));
   pre.pend.forEach((l) => {
     weight[l.id] = Math.max(0.001, k);
-    if (k < 1) foot[l.id] = { x: lerp(g.x, mean(oldPos.map((p) => p.x)), a), y: lerp(g.y, g.y + 8, a) };
+    if (k < 1) foot[l.id] = { x: lerp(g.x, mean(oldPos.map((p) => p.x)), a), y: lerp(g.y, g.y + 6, a) };
   });
-  const sc = blend(stitch, pre, post, k, { extra: old, at, op, weight, grow: { cols: old.flatMap((l) => l.roots), k }, count: t > 0.5 ? undefined : pre.left.length + pre.right.length + pre.held.length, order: pre.tgt.how === 'purl' && k < 0.4 ? 'tbl' : 'knit', split: 0 });
-  // the new stitch's feet move from the old loop to the top of the fabric
-  sc.loops.forEach((l) => { if (foot[l.id]) l.foot = mixPt(foot[l.id], l.foot, k); });
+  const sc = blend(stitch, pre, post, k, { L, R, extra: old, at, weight, grow: { cols: old.flatMap((l) => l.roots), k }, count: t > 0.5 ? undefined : pre.left.length + pre.right.length + pre.held.length, order: pre.tgt.how === 'purl' && a < 0.75 ? 'tbl' : 'knit', split: 0 });
+  sc.fresh = pre.pend.map((l) => l.id);
+  sc.link = 1 - k;
+  const drop = seg(t, 0.4, 0.86);
+  sc.loops.forEach((l) => {
+    // the new stitch's feet move from the old loop to the top of the fabric
+    if (foot[l.id]) l.foot = mixPt(foot[l.id], l.foot, k);
+    // let go, the old loop drops and closes round the foot of the new one
+    if (old.some((o) => o.id === l.id)) {
+      Object.assign(l, mixPt(l, { x: l.foot.x, y: l.foot.y + 5 }, drop));
+      l.op = 1 - seg(t, 0.66, 0.9);
+      l.scale = lerp(1, 0.8, drop);
+    }
+  });
   return sc;
 }
 
@@ -419,26 +536,39 @@ function clipHold(stitch, pre, post, t) {
 }
 
 function clipYarn(stitch, pre, post, t) {
-  const k = ease(t);
   const from = pre.yarn === 'front' ? 1 : 0;
   const to = post.yarn === 'front' ? 1 : 0;
-  return build(stitch, post, { yarnK: lerp(from, to, k) });
+  const k = lerp(from, to, from === to ? 0 : ease(t));
+  return build(stitch, post, { ball: swing(k), side: k > SWUNG ? 1 : 0, slack: 0.1 });
 }
 
 function clipYo(stitch, pre, post, t) {
   const fresh = post.right[0];
-  const k = seg(t, 0, 0.35);
-  const p = seg(t, 0.25, 1);
-  const sc = blend(stitch, pre, post, k, { op: { [fresh.id]: p >= 0.98 ? 1 : 0 }, yarnK: 1 - p, count: p > 0.9 ? undefined : post.right.length + post.left.length - 1 });
-  if (p < 0.98) sc.wrap = { s: FIRST, p, over: true };
-  return sc;
+  const from = pre.yarn === 'front' ? 1 : 0;
+  const ball = swing(from * (1 - seg(t, 0, 0.7)));
+  const kc = seg(t, 0.36, 0.62);
+  const m = seg(t, 0.55, 1);
+  const { R } = layout(post);
+  const lean = Math.sin(Math.PI * t);
+  return blend(stitch, pre, post, seg(t, 0, 0.45), {
+    R: { x: R.x, y: R.y + 2 * lean, a: R.a - 2 * lean },
+    skip: m < 1 ? [fresh.id] : null,
+    ball, side: kc <= 0 ? from : 0, slack: 0.08,
+    op: { [fresh.id]: m < 1 ? 0 : 1 },
+    count: t > 0.75 ? undefined : post.right.length + post.left.length - 1,
+    wind: (sc) => {
+      if (m >= 1) return null;
+      const a = beforeLast(sc);
+      const w = wind(sc, mix(a, ball, 0.36), kc, { m, to: { ...sc.loops.find((l) => l.id === fresh.id) }, s: FIRST, purl: false });
+      return { ...w, behind: false, before: kc <= 0 };
+    },
+  });
 }
 
 function clipLift(stitch, pre, post, t) {
   const bar = post.left[0];
   const k = seg(t, 0.35, 1);
-  const reach = Math.sin(clamp(t / 0.7) * Math.PI);
-  const L = { ...REST_L, x: REST_L.x + 12 * reach, y: REST_L.y + 22 * reach };
+  const L = track(t, [[0, REST_L], [0.36, { x: REST_L.x + 13, y: REST_L.y + 23, a: REST_L.a + 5 }], [1, REST_L]]);
   const to = along(REST_L, FIRST);
   const from = { x: MID + 2, y: NEEDLE_Y + DROP + 14 };
   return blend(stitch, pre, post, k, {
@@ -457,10 +587,8 @@ function clipPass(stitch, pre, post, t) {
   const s0 = along(REST_R, FIRST);
   const reachPose = { x: s1.x + 7, y: s1.y + 5, a: 170 };
   const overPose = { x: s0.x - 18, y: s0.y - 20, a: 172 };
-  let L = mixPose(REST_L, reachPose, a);
-  if (b > 0) L = { ...mixPose(reachPose, overPose, b), y: lerp(reachPose.y, overPose.y, seg(b, 0, 0.6)) };
-  if (c > 0) L = mixPose(overPose, REST_L, c);
-  const lifted = b > 0 && c <= 0 ? along(L, 6) : c > 0 ? mixPt(along(overPose, 6), { x: s0.x, y: s0.y + 14 }, c) : s1;
+  const L = track(t, [[0, REST_L], [0.3, reachPose], [0.46, { x: s1.x - 6, y: s1.y - 19, a: 169 }], [0.72, overPose], [1, REST_L]]);
+  const lifted = c > 0 ? mixPt(along(L, 6), { x: s0.x, y: s0.y + 16 }, seg(c, 0, 0.7)) : b > 0 ? mixPt(s1, along(L, 6), seg(b, 0, 0.35)) : s1;
   const before = pre.right.length + pre.left.length;
   const after = before - 1;
   // left stitches stay put near the tip while it works
@@ -468,7 +596,7 @@ function clipPass(stitch, pre, post, t) {
     L, order: 'left', extra: [{ ...old }],
     pos: { [old.id]: lifted },
     weight: { [old.id]: 1 - c },
-    op: { [old.id]: 1 - seg(c, 0.3, 1) },
+    op: { [old.id]: 1 - seg(c, 0.55, 1) },
     count: c > 0.4 ? after : before,
   });
   if (c < 0.9) Object.assign(sc, { hideBound: old.roots });
@@ -477,9 +605,12 @@ function clipPass(stitch, pre, post, t) {
 
 function clipTurn(stitch, pre, post, t) {
   const k = ease(t);
-  const sc = k < 0.5 ? build(stitch, pre) : build(stitch, post);
-  // never exactly 1, so the needles are drawn apart from the knitting all the way
-  sc.flip = clamp(Math.abs(1 - 2 * k), 0.02, 0.999);
+  // the yarn stays with the ball, so it ends up on the other side of the work
+  const side = post.yarn === 'front' ? k : 1 - k;
+  const ball = track(side, [[0, BALL.back], [0.5, [396, 120]], [0.75, [372, 262]], [1, BALL.front]]);
+  const sc = build(stitch, k < 0.5 ? pre : post, { ball, slack: 0.09 });
+  // needles and all, seen edge-on half way; never exactly 1, so it's drawn as one piece all through
+  sc.flip = clamp(Math.abs(Math.cos(Math.PI * k)), 0.02, 0.999);
   return sc;
 }
 
@@ -507,16 +638,15 @@ function clipCast(stitch, pre, post, t, m) {
     'co-finger': [CO.thumb, CO.over, CO.finger],
     'co-through': [CO.finger, CO.back, CO.through],
   }[m.a];
-  const i = t < 0.5 ? 0 : 1;
-  const R = mixCo(way[i], way[i + 1], ease(t * 2 - i));
+  const R = track(t, [[0, way[0]], [0.5, way[1]], [1, way[2]]]);
   const at = {};
   post.right.forEach((l, j) => { at[l.id] = { on: 'R', s: FIRST + R.off + G * j }; });
-  return build(stitch, post, { R, at, co: { hand: 1, caught: m.a === 'co-through' || (m.a === 'co-finger' && t > 0.7) } });
+  return build(stitch, post, { R, at, co: { hand: 1, caught: m.a === 'co-through' ? 1 : m.a === 'co-finger' ? seg(t, 0.62, 0.92) : 0 } });
 }
 
 const DUR = {
-  insert: 1500, wrap: 1200, pull: 1500, off: 1300, slip: 1100, unslip: 1500, yarn: 900, yo: 1400,
-  lift: 1600, pass: 2200, hold: 1500, unhold: 1300, turn: 1400,
+  insert: 1450, wrap: 1500, pull: 1450, off: 1300, slip: 1200, unslip: 1500, yarn: 1300, yo: 1900,
+  lift: 1700, pass: 2400, hold: 1600, unhold: 1400, turn: 1700,
   'co-knot': 1300, 'co-thumb': 1500, 'co-finger': 1700, 'co-through': 1500, 'co-tight': 1500,
 };
 
@@ -559,204 +689,262 @@ export function prepare(stitch) {
 
 // ---------- drawing ----------
 
-function needleShape(p, s0 = 0, s1 = 330) {
-  // a tapered tip, then a straight shaft
-  const w = (s) => (s < 18 ? lerp(1.4, 4.6, s / 18) : 4.6);
-  const stops = [s0, ...[6, 18].filter((s) => s > s0 && s < s1), s1];
-  const top = stops.map((s) => `${r(s)},${r(-w(s))}`);
-  const bottom = [...stops].reverse().map((s) => `${r(s)},${r(w(s))}`);
-  const cap = s0 === 0 ? `<circle class="needle" cx="1" cy="0" r="1.6"/>` : '';
-  return `<g transform="translate(${r(p.x)} ${r(p.y)}) rotate(${r(p.a)})">${cap}<polygon class="needle" points="${[...top, ...bottom].join(' ')}"/><line class="needle-shine" x1="${r(Math.max(s0, 14))}" y1="-1.6" x2="${r(Math.max(s1, 14))}" y2="-1.6"/></g>`;
+/** A needle, from s0 to s1 along it. A cable needle is short, with a point at each end. */
+function needleShape(p, { s0 = 0, s1 = NEEDLE, cable = false } = {}) {
+  const w = (s) => {
+    const tip = Math.min(s, cable ? s1 - s : Infinity);
+    return tip < 20 ? lerp(1.3, 4.6, Math.sin((tip / 20) * (Math.PI / 2))) : 4.6;
+  };
+  const stops = [s0, 3, 7, 12, 20, ...(cable ? [s1 - 20, s1 - 12, s1 - 7, s1 - 3] : []), s1].filter((s, i) => i === 0 || (s > s0 && s <= s1));
+  const outline = [...stops.map((s) => `${r(s)},${r(-w(s))}`), ...[...stops].reverse().map((s) => `${r(s)},${r(w(s))}`)];
+  const knob = !cable && s1 === NEEDLE ? `<ellipse class="needle-knob" cx="${NEEDLE + 2}" cy="0" rx="5" ry="9"/><ellipse class="needle-shine" cx="${NEEDLE + 1}" cy="-3.5" rx="1.2" ry="2.6"/>` : '';
+  // grain, fixed to the wood
+  let grain = '';
+  for (let s = 26; s < s1 - 14; s += 23) {
+    if (s < s0) continue;
+    const n = (s * 7) % 5;
+    grain += `M${s},${r(1.2 - n * 0.5)}h${8 + n * 2}M${s + 11},${r(2.6 - n * 0.2)}h${5 + n}`;
+  }
+  const from = Math.max(s0, 12);
+  return `<g transform="translate(${r(p.x)} ${r(p.y)}) rotate(${r(p.a)})">${s0 === 0 ? '<circle class="needle" cx="0.8" r="1.5"/>' : ''}
+    <polygon class="needle" points="${outline.join(' ')}"/>${from < s1 ? `<path class="needle-shade" d="M${from},2.9H${s1 - (cable ? 12 : 0)}"/><path class="needle-grain" d="${grain}"/><path class="needle-shine" d="M${from},-2.2H${s1 - (cable ? 12 : 1)}"/>` : ''}${knob}</g>`;
 }
 
-/** The two legs of a stitch: the back one goes behind the needle, the front one over it. */
+/** What a needle's shadow falls on is the fabric just below it. */
+const needleShadow = (p) => `<path class="needle-shadow" transform="translate(${r(p.x)} ${r(p.y + 8)}) rotate(${r(p.a)})" d="M6,0H${NEEDLE}"/>`;
+
+/**
+ * The two legs of a stitch, each a list of 5 points: the back one goes behind the
+ * needle, up to the top, and the front one comes over it. In both the first point is
+ * where the yarn comes in and the last where it leaves.
+ */
 function legs(l) {
   const f = l.foot;
   const m = l.twist ? -1 : 1; // a stitch turned round has its left leg in front
-  const { x, y } = l;
   const k = l.scale;
-  const cls = `kloop ${l.kind}${l.target ? ' target' : ''}`;
-  const op = l.op < 1 ? ` opacity="${r(l.op)}"` : '';
-  const midY = lerp(f.y, y, 0.55);
+  const { x, y } = l;
+  const e = l.spread || 0; // opened up by the other needle going through
+  const top = [x, y - 7.2 * k];
   if (l.feet?.left && l.feet.right) {
     const { left, right } = l.feet;
-    const leg = (q, s) => `M${r(q.x)},${r(q.y)} C${r(lerp(q.x, x, 0.5))},${r(lerp(q.y, y, 0.2))} ${r(x + 7 * s)},${r(lerp(q.y, y, 0.5))} ${r(x + 5 * s)},${r(y - 2)} Q${r(x + 4 * s)},${r(y - 7)} ${r(x)},${r(y - 7)}`;
-    return {
-      front: `<path class="${cls}"${op} d="${leg(m > 0 ? right : left, m)}"/>`,
-      back: `<path class="${cls} behind"${op} d="${leg(m > 0 ? left : right, -m)}"/>`,
-    };
+    const up = clamp(((left.y + right.y) / 2 - y) / 24); // it lies flat until it's lifted
+    const leg = (q, s) => [[q.x, q.y], [lerp(q.x, x, 0.45), lerp(q.y, y, 0.3)], [x + 7 * s, lerp(q.y, y, 0.72)], [x + 6 * s, y - 2 * up], [x, y - 7.2 * up]];
+    return { front: leg(m > 0 ? right : left, m), back: leg(m > 0 ? left : right, -m).reverse() };
   }
-  return {
-    front: `<path class="${cls}"${op} d="M${r(f.x + 5 * m * k)},${r(f.y)} C${r(f.x + 9 * m * k)},${r(midY)} ${r(x + 9 * m * k)},${r(y + 6)} ${r(x + 6 * m * k)},${r(y - 2)} Q${r(x + 4 * m * k)},${r(y - 8 * k)} ${r(x - 1 * m)},${r(y - 7 * k)}"/>`
-      + (l.purl && l.op > 0.5 ? `<path class="${cls}" d="M${r(f.x - 9)},${r(f.y + 3)} Q${r(f.x)},${r(f.y - 7)} ${r(f.x + 9)},${r(f.y + 3)}"/>` : ''),
-    back: `<path class="${cls} behind"${op} d="M${r(f.x - 5 * m * k)},${r(f.y)} C${r(f.x - 9 * m * k)},${r(midY)} ${r(x - 8 * m * k)},${r(y + 7)} ${r(x - 5 * m * k)},${r(y - 1)} Q${r(x - 4 * m * k)},${r(y - 7 * k)} ${r(x)},${r(y - 7 * k)}"/>`,
-  };
+  const leg = (s, w) => [
+    [f.x + 5 * s * k, f.y],
+    [lerp(f.x, x, 0.3) + (w + 1 + 2 * e) * s * k, lerp(f.y, y, 0.33)],
+    [lerp(f.x, x, 0.75) + (w + 1 + 3 * e) * s * k, lerp(f.y, y, 0.7)],
+    [x + (w - 1 + e) * s * k, y - 1.5 * k],
+    top,
+  ];
+  return { front: leg(m, 7.5), back: leg(-m, 7).reverse() };
 }
 
-function rowShape(tex, x, y, h, cls) {
-  const k = h / ROW;
-  if (k < 0.15) return '';
-  const p = (d) => `<path class="${cls}" d="${d}"/>`;
+/** A stitch on a needle, as the part behind it and the part in front. */
+function loopMarkup(l) {
+  const { front, back } = legs(l);
+  const cls = `${l.kind === 'new' ? 'new' : 'wool'}${l.target ? ' target' : ''}`;
+  const draw = (pts) => strand(smooth(pts, 0, 4).pts, cls, { op: l.op, from: 2 });
+  const bump = l.purl && l.op > 0.5
+    ? strand(smooth([[l.foot.x - 9, l.foot.y + 3], [l.foot.x, l.foot.y - 2], [l.foot.x + 9, l.foot.y + 3]]).pts, cls) : '';
+  return { front: draw(front) + bump, back: draw(back) };
+}
+
+/** One knitted stitch in the fabric, h tall, as path data. */
+function rowShape(tex, x, y, h) {
   switch (tex) {
-    case 'p': return p(`M${r(x - 9)},${r(y + h * 0.75)} Q${r(x)},${r(y - h * 0.15)} ${r(x + 9)},${r(y + h * 0.75)}`);
-    case 'co': return p(`M${r(x - 9)},${r(y + 3)} Q${r(x)},${r(y + 10)} ${r(x + 9)},${r(y + 3)}`);
-    case 'x': return p(`M${r(x - 7)},${r(y)} C${r(x - 6)},${r(y + h * 0.6)} ${r(x + 4)},${r(y + h * 0.6)} ${r(x + 3)},${r(y + h * 1.1)}`)
-      + p(`M${r(x + 7)},${r(y)} C${r(x + 6)},${r(y + h * 0.6)} ${r(x - 4)},${r(y + h * 0.6)} ${r(x - 3)},${r(y + h * 1.1)}`);
-    default: return p(`M${r(x - 8)},${r(y)} Q${r(x - 7)},${r(y + h * 0.75)} ${r(x - 1)},${r(y + h)}`)
-      + p(`M${r(x + 8)},${r(y)} Q${r(x + 7)},${r(y + h * 0.75)} ${r(x + 1)},${r(y + h)}`);
+    case 'p': return `M${r(x - 10)},${r(y + h * 0.78)}C${r(x - 7)},${r(y - h * 0.02)} ${r(x + 7)},${r(y - h * 0.02)} ${r(x + 10)},${r(y + h * 0.78)}`;
+    case 'co': return `M${r(x - 9)},${r(y + 3)}Q${r(x)},${r(y + 10)} ${r(x + 9)},${r(y + 3)}`;
+    case 'x': return `M${r(x - 7)},${r(y)}C${r(x - 6)},${r(y + h * 0.6)} ${r(x + 4)},${r(y + h * 0.6)} ${r(x + 3)},${r(y + h * 1.1)}`
+      + `M${r(x + 7)},${r(y)}C${r(x + 6)},${r(y + h * 0.6)} ${r(x - 4)},${r(y + h * 0.6)} ${r(x - 3)},${r(y + h * 1.1)}`;
+    default: return `M${r(x - 7.2)},${r(y - h * 0.08)}C${r(x - 7.4)},${r(y + h * 0.42)} ${r(x - 4.4)},${r(y + h * 0.78)} ${r(x - 1.9)},${r(y + h * 1.06)}`
+      + `M${r(x + 7.2)},${r(y - h * 0.08)}C${r(x + 7.4)},${r(y + h * 0.42)} ${r(x + 4.4)},${r(y + h * 0.78)} ${r(x + 1.9)},${r(y + h * 1.06)}`;
   }
 }
+const stitchPath = (d, fresh, op = 1) => (d ? `<g class="kst${fresh ? ' fresh' : ''}"${op < 1 ? ` opacity="${r(op)}"` : ''}><path class="kst-edge" d="${d}"/><path class="kst-body" d="${d}"/><path class="kst-lit" transform="translate(-0.9 -0.9)" d="${d}"/></g>` : '');
 
 function fabric(sc) {
   const cols = Object.entries(sc.st.cols).sort(([, a], [, b]) => a.z - b.z || b.idx - a.idx);
-  return cols.map(([id, col]) => {
-    const top = sc.tops[id];
-    const x = colX(col, sc.pan);
-    const drift = col.cross ? [1, 0.86, 0.5, 0.14, 0] : [1, 0.55, 0.2, 0];
-    const heights = col.rows.map((row, i) => (i === 0 && sc.grow.cols.includes(Number(id)) ? ROW * sc.grow.k : ROW));
-    let y = top.y;
-    const pts = [];
-    let marks = '';
-    col.rows.forEach((row, i) => {
+  const level = NEEDLE_Y + (sc.stitch.setup.drop || DROP) + 3; // where the tops are when the needles are level
+  let html = '';
+  // columns that don't cross are drawn a row at a time
+  const layers = new Map();
+  for (const [id, col] of cols) {
+    const key = col.cross ? `x${id}` : `z${col.z}`;
+    if (!layers.has(key)) layers.set(key, []);
+    layers.get(key).push([id, col]);
+  }
+  for (const [, list] of layers) {
+    let body = '';
+    let bounds = '';
+    const rows = [];
+    for (const [id, col] of list) {
+      const top = sc.tops[id];
+      const x = colX(col, sc.pan);
+      const drift = col.cross ? [1, 0.86, 0.5, 0.14, 0] : [1, 0.68, 0.42, 0.22, 0.09, 0];
       const at = (j) => lerp(x, top.x, drift[Math.min(j, drift.length - 1)]);
-      const cx = (at(i) + at(i + 1)) / 2;
-      pts.push([at(i), y]);
-      marks += rowShape(row.tex, cx, y, heights[i], `kst${row.fresh ? ' fresh' : ''}`);
-      y += heights[i];
-      if (i === col.rows.length - 1) pts.push([at(i + 1), y + 3]);
-    });
-    const half = G / 2 + 0.6;
-    const outline = [...pts.map(([px, py]) => `${r(px - half)},${r(py - 2)}`), ...pts.reverse().map(([px, py]) => `${r(px + half)},${r(py - 2)}`)];
-    const bound = col.bound && !sc.hideBound?.includes(Number(id))
-      ? `<path class="kst fresh" d="M${r(top.x + 11)},${r(top.y - 7)} Q${r(top.x)},${r(top.y - 8)} ${r(top.x - 8)},${r(top.y - 3)} Q${r(top.x)},${r(top.y + 1)} ${r(top.x + 11)},${r(top.y + 1)}"/>` : '';
-    const body = col.rows[0].tex === 'co' && col.rows.length === 1 ? '' : `<polygon class="kfabric${col.cross && col.z === (sc.st.heldAt === 'front' ? 1 : 0) ? ' over' : ''}" points="${outline.join(' ')}"/>`;
-    return body + marks + bound;
-  }).join('');
+      const off = top.y - level;
+      let y = top.y;
+      const pts = [];
+      const down = col.rows.length > 1 || col.rows[0].tex !== 'co';
+      col.rows.forEach((row, i) => {
+        // a tilted needle pulls the rows near it along; further down the fabric hangs level
+        const h = (i === 0 && sc.grow.cols.includes(Number(id)) ? ROW * sc.grow.k : ROW) - (off > 0 ? Math.min(5, off * 0.09) : Math.max(-3, off * 0.09));
+        pts.push([at(i), y]);
+        rows[i] ||= { old: '', fresh: '' };
+        if (h > 2) rows[i][row.fresh ? 'fresh' : 'old'] += rowShape(row.tex, (at(i) + at(i + 1)) / 2, y, h);
+        y += Math.max(0, h);
+        if (i === col.rows.length - 1) pts.push([at(i + 1), y + 3]);
+      });
+      const half = G / 2 + 0.6;
+      if (down) body += `<path class="kfabric${col.cross && col.z === (sc.st.heldAt === 'front' ? 1 : 0) ? ' over' : ''}" d="M${[...pts.map(([px, py]) => `${r(px - half)},${r(py)}`), ...pts.reverse().map(([px, py]) => `${r(px + half)},${r(py)}`)].join('L')}Z"/>`;
+      if (col.bound && !sc.hideBound?.includes(Number(id))) {
+        bounds += strand(smooth([[top.x + 11, top.y - 6], [top.x + 1, top.y - 9], [top.x - 8, top.y - 4], [top.x + 1, top.y], [top.x + 11, top.y]]).pts, 'new', { w: 4.4 });
+      }
+    }
+    html += body + rows.reverse().map((row) => stitchPath(row.old) + stitchPath(row.fresh, true)).join('') + bounds;
+  }
+  return html;
 }
 
-/** Where the working yarn leaves the last stitch made. */
-function yarnStart(sc) {
-  const last = sc.st.pend[0] || sc.st.right[0];
-  const l = last && sc.loops.find((q) => q.id === last.id && q.op > 0.4);
-  if (l) return { x: l.foot.x - (l.yo ? 4 : 6), y: l.foot.y - (l.yo ? 4 : 0) };
-  const next = sc.st.right[1];
-  const n = next && sc.loops.find((q) => q.id === next.id);
-  if (n) return { x: n.foot.x - 6, y: n.foot.y };
-  const first = Object.entries(sc.st.cols).sort(([, a], [, b]) => a.idx - b.idx)[0];
-  return first ? { x: sc.tops[first[0]].x + 10, y: sc.tops[first[0]].y + 3 } : { x: MID, y: NEEDLE_Y + DROP };
-}
-
-/** The yarn to the ball: up behind the needles, or down in front of the fabric. */
-function yarnParts(sc) {
-  let from = yarnStart(sc);
+/**
+ * The yarn to the ball, and the part of it round the needle: what goes behind the
+ * work, what in front, and the `loop` on the needle ({ front, back }) if there is one.
+ */
+function yarnParts(sc, cache, dt) {
+  const w = sc.wind;
+  const lead = w ? [...w.front, ...w.back.slice(1)] : [yarnStart(sc)];
+  cache.rope ||= new Rope();
+  const rope = cache.rope.update(lead.at(-1), sc.ball, dt, { slack: sc.slack, weight: 900 });
+  const { pts: raw, at } = smooth([...lead, ...rope.slice(1)], 0, 4);
+  const pts = w ? soften(raw, at[lead.length - 1], 10) : raw;
   let back = '';
   let front = '';
-  const k = sc.yarnK;
-  if (sc.wrap) {
-    const on = along(sc.R, sc.wrap.s);
-    const a = Math.min(1, sc.wrap.p * 2);
-    const b = Math.max(0, sc.wrap.p * 2 - 1);
-    const tie = `M${r(from.x)},${r(from.y)} Q${r(from.x - 8)},${r((from.y + on.y) / 2)}`;
-    if (sc.wrap.over) {
-      // a yarn over: from the front, over the top, to the back
-      front += `<path class="kyarn" d="${tie} ${r(on.x - 2)},${r(lerp(on.y + 22, on.y - 7, sc.wrap.p))}"/>`;
-      from = { x: on.x - 2, y: lerp(on.y + 22, on.y - 7, sc.wrap.p) };
-    } else {
-      back += `<path class="kyarn" d="${tie} ${r(on.x + 2)},${r(on.y + 8)}"/>`;
-      const turn = `translate(${r(on.x)} ${r(on.y)}) rotate(${r(sc.R.a)})`;
-      back += `<path class="kyarn" pathLength="1" style="stroke-dasharray:1;stroke-dashoffset:${r(1 - a)}" transform="${turn}" d="M2,8 A6,9 0 0 1 0,-9"/>`;
-      if (b > 0) front += `<path class="kyarn" pathLength="1" style="stroke-dasharray:1;stroke-dashoffset:${r(1 - b)}" transform="${turn}" d="M0,-9 A6,9 0 0 1 -1,9"/>`;
-      from = b > 0 ? { x: on.x + 3 * b, y: lerp(on.y - 9, on.y + 9, b) } : { x: on.x, y: lerp(on.y + 8, on.y - 9, a) };
-    }
+  let loop = null;
+  let from = 0;
+  if (w && !w.behind && !w.before) {
+    const [i, j] = [at[4], at[8]];
+    loop = {
+      front: strand(pts.slice(0, i + 1), 'new'),
+      back: strand(pts.slice(i, j + 1), 'new', { from: pathLength(pts.slice(0, i + 1)) }),
+    };
+    from = j;
   }
-  const ball = { x: lerp(268, 250, k) + Math.sin(k * Math.PI) * 160, y: lerp(-8, 250, k) };
-  const mid = { x: lerp(222, 206, k), y: lerp(44, 176, k) };
-  const path = `<path class="kyarn" d="M${r(from.x)},${r(from.y)} C${r(from.x - 6)},${r(lerp(from.y - 26, from.y + 26, k))} ${r(mid.x)},${r(mid.y)} ${r(ball.x)},${r(ball.y)}"/>`;
-  if (k > 0.5) front += path;
-  else back += path;
-  return { back, front };
+  const tail = strand(pts.slice(from), 'new', { shadow: sc.side === 1 });
+  if (sc.side && !w?.behind) front += tail;
+  else back += tail;
+  // the short strand across from the stitch before
+  if (sc.link > 0.01) {
+    const to = (sc.st.pend.length ? sc.st.pend.at(-1).id : sc.fresh?.at(-1));
+    const l = sc.loops.find((q) => q.id === to);
+    const a = beforeLast(sc, [...(sc.fresh || []), ...sc.st.pend.map((q) => q.id)]);
+    if (l) back += strand(smooth([w?.from || a, w && !w.behind ? w.front[0] : [l.foot.x + 5, l.foot.y]]).pts, 'new', { op: Math.min(1, sc.link * 2), w: 4.4 });
+  }
+  return { back, front, loop };
 }
 
 /** Hands and strands of the long-tail cast on. */
-function castOn(sc) {
+function castOn(sc, cache, dt) {
   const c = sc.co;
-  const last = sc.st.right[c.open != null ? 1 : 0];
+  const opening = c.open != null;
+  const last = sc.st.right[opening ? 1 : 0];
   const l = last && sc.loops.find((q) => q.id === last.id);
   const f = l ? l.foot : { x: 190, y: 132 };
-  const op = r(c.hand);
-  const hand = `<g opacity="${op}">
-    <line class="khand" x1="-10" y1="238" x2="${THUMB.x}" y2="${THUMB.y}"/>
-    <line class="khand" x1="-10" y1="4" x2="${FINGER.x}" y2="${FINGER.y}"/>
-    <text class="klabel" x="14" y="226" transform="rotate(-37 14 226)">thumb</text>
-    <text class="klabel" x="10" y="27" transform="rotate(29 10 27)">finger</text></g>`;
+  const g = opening ? sc.loops.find((q) => q.id === sc.st.right[0].id).foot : f;
+  const op = c.hand;
+  const finger = (x, y, deg, label) => `<g transform="translate(${x} ${y}) rotate(${deg})"><path class="khand" d="M-130,-17C-90,-15 -60,-17 -30,-15C-6,-15 14,-15 15,0C15,14 -4,16 -30,15C-60,17 -90,18 -130,20Z"/><path class="knail" d="M-3,-10C7,-10 12,-6 12,0C12,3 9,4 5,3C0,2 -5,2 -6,-2C-7,-6 -6,-10 -3,-10Z"/><path class="kcrease" d="M-34,-9q-3,7 0,15M-38,-7q-2,5 0,11"/><text class="klabel" x="-60" y="4" text-anchor="middle">${label}</text></g>`;
+  const hand = `<g opacity="${r(op)}">${finger(THUMB.x - 6, THUMB.y + 1, -37, 'thumb')}${finger(FINGER.x - 6, FINGER.y - 1, 29, 'finger')}</g>`;
   const tip = along(sc.R, 5);
   // the finger strand, pulled along by the needle once it is caught
-  const viaTip = c.caught || (c.open != null && c.closed < 0.6);
-  const fingerStrand = viaTip
-    ? `M${r(f.x - 4)},${r(f.y)} Q${r((f.x + tip.x) / 2)},${r((f.y + tip.y) / 2)} ${r(tip.x)},${r(tip.y - 4)} L${FINGER.x + 12},${FINGER.y - 4}`
-    : `M${r(f.x - 4)},${r(f.y)} Q${r((f.x + FINGER.x) / 2 + 6)},${r((f.y + FINGER.y) / 2 + 4)} ${FINGER.x + 12},${FINGER.y - 4}`;
-  const finger = `<path class="kyarn" opacity="${op}" d="${fingerStrand} Q${FINGER.x},${FINGER.y - 22} ${FINGER.x - 30},${FINGER.y - 4}"/>`;
-  // the thumb's loop: one strand from the stitch, round the thumb, and the tail
-  // it passes behind the needle on the way there, and in front on the way back
-  const near = `M${r(f.x - 2)},${r(f.y + 2)} Q${r((f.x + THUMB.x) / 2)},${r(Math.min(f.y, THUMB.y) - 14)} ${THUMB.x + 8},${THUMB.y - 15}`;
-  const round = `M${THUMB.x + 8},${THUMB.y - 15} C${THUMB.x - 22},${THUMB.y - 16} ${THUMB.x - 22},${THUMB.y + 14} ${THUMB.x + 4},${THUMB.y + 17}`;
-  const k = c.open != null ? 0 : clamp((sc.R.loop + 6) / 20);
+  const over = [[FINGER.x + 11, FINGER.y - 5], [FINGER.x - 4, FINGER.y - 17], [FINGER.x - 26, FINGER.y - 6]];
+  const free = [lerp(f.x - 4, FINGER.x + 11, 0.5) + 2, lerp(f.y, FINGER.y - 5, 0.5) + 3];
+  const held = opening ? 1 - c.closed : c.caught || 0;
+  const via = mix(free, [tip.x - 1, tip.y - 4], held);
+  const start = opening ? mix([f.x - 4, f.y], [g.x - 4, g.y], c.closed) : [f.x - 4, f.y];
+  const fingerStrand = strand(smooth([start, mix(start, via, 0.5), via, mix(via, over[0], 0.5), ...over]).pts, 'new', { op });
+  // the thumb's loop: one strand from the stitch, round the thumb, and the tail.
+  // It passes behind the needle on the way there, and in front on the way back.
+  const k = opening ? 0 : clamp(((sc.R.loop ?? -30) + 6) / 20);
   const cross = along(sc.R, Math.max(4, sc.R.loop || 0));
-  const via = mixPt({ x: 128, y: 200 }, { x: cross.x + 3, y: cross.y + 3 }, k);
-  const end = mixPt({ x: 158, y: 250 }, { x: Math.max(158, cross.x - 6), y: 250 }, k);
-  const far = `${round} Q${r(lerp(100, (THUMB.x + via.x) / 2, k))},${r(lerp(194, Math.max(THUMB.y + 14, via.y + 8), k))} ${r(via.x)},${r(via.y)} T${r(end.x)},${r(end.y)}`;
-  const show = c.open != null ? Math.max(1 - c.closed * 2, c.open) : c.hand;
+  const bend = mix([128, 200], [cross.x + 3, cross.y + 3], k);
+  // let go by the thumb, it draws up small round the new stitch; then the thumb takes the tail again
+  const u = opening ? Math.max(1 - c.closed, c.open) : 1;
+  const home = [g.x - 1, g.y + 4];
+  const pull = (p) => mix(home, p, u);
+  const root = opening && c.closed >= 1 ? [g.x - 2, g.y + 2] : [f.x - 2, f.y + 2];
+  const near = [root, pull([(f.x + THUMB.x) / 2 + 8, Math.min(f.y, THUMB.y) - 8]), pull([THUMB.x + 10, THUMB.y - 15])];
+  const round = [pull([THUMB.x - 8, THUMB.y - 14]), pull([THUMB.x - 13, THUMB.y + 1]), pull([THUMB.x - 4, THUMB.y + 16])];
+  const far = [pull([lerp(104, (THUMB.x + bend[0]) / 2, k), lerp(190, Math.max(THUMB.y + 14, bend[1] + 6), k)]), pull(bend)];
+  cache.rope ||= new Rope(9);
+  const end = mix([158, 262], [Math.max(158, cross.x - 6), 262], k);
+  const tail = cache.rope.update(far[1], end, dt, { slack: 0.05, weight: 500 });
+  const line = smooth([...near, ...round, ...far, ...tail.slice(1)]);
+  const at = line.at[near.length - 1];
+  const tailOp = opening ? 1 : c.hand;
   return {
-    back: hand + finger + `<path class="kyarn tail" opacity="${r(show)}" d="${near}"/>`,
-    front: `<path class="kyarn tail" opacity="${r(show)}" d="${far}"/>`,
+    back: hand + fingerStrand + strand(line.pts.slice(0, at + 1), 'tail', { op: tailOp }),
+    front: strand(line.pts.slice(at), 'tail', { op: tailOp }),
   };
 }
 
-/** Draw a scene into the player's SVG layers. */
-export function draw(svg, sc, cache) {
+/** Draw a scene into the player's SVG layers. dt is the time since the last one, in seconds, if it's playing. */
+export function draw(svg, sc, cache, dt) {
+  const yarn = sc.co ? castOn(sc, cache, dt) : yarnParts(sc, cache, dt);
   const loops = [...sc.loops].sort((a, b) => a.z - b.z);
   const working = sc.st.tgt ? targets(sc.st).map((l) => l.id) : [];
-  const pick = (on) => loops.filter((l) => l.on === on).map((l) => legs({ ...l, target: working.includes(l.id) }));
+  const split = sc.order === 'knit' ? sc.split : 0;
+  // while yarn is still winding on, it stands in for the stitch it will be
+  const pick = (on) => loops.filter((l) => l.on === on && l.id !== sc.wind?.id).map((l) => {
+    const target = working.includes(l.id);
+    return loopMarkup({ ...l, target, spread: target ? sc.spread : 0 });
+  });
   const back = (list) => list.map((m) => m.back).join('');
   const front = (list) => list.map((m) => m.front).join('');
   const Ls = pick('L');
   const Rs = pick('R');
   const Hs = pick('H');
-  const held = sc.showHeld ? back(Hs) + needleShape(sc.H, 0, 68) + front(Hs) : '';
+  // and it's out at the tip, on the far side of the left needle, until it's drawn through
+  let tip = { front: '', back: '' };
+  if (yarn.loop) {
+    if (split > sc.wind.s) tip = yarn.loop;
+    else Rs.unshift(yarn.loop);
+  }
+  const held = sc.showHeld ? back(Hs) + needleShape(sc.H, { s1: 68, cable: true }) + front(Hs) : '';
   const heldBack = sc.st.heldAt === 'back';
-  const yarn = sc.co ? castOn(sc) : yarnParts(sc);
   const left = sc.co ? '' : needleShape(sc.L);
 
   let mid;
   if (sc.order === 'knit') {
     // the right needle's tip is behind everything, its shaft in front
-    mid = (sc.split ? needleShape(sc.R, 0, sc.split) : '') + yarn.back + back(Ls) + left + front(Ls)
-      + back(Rs) + needleShape(sc.R, sc.split) + front(Rs);
+    mid = (split ? tip.back + needleShape(sc.R, { s1: split }) + tip.front : '') + back(Ls) + left + front(Ls)
+      + back(Rs) + needleShape(sc.R, { s0: split }) + front(Rs);
   } else if (sc.order === 'tbl') {
-    mid = yarn.back + back(Ls) + back(Rs) + needleShape(sc.R) + front(Rs) + left + front(Ls);
+    mid = back(Ls) + back(Rs) + needleShape(sc.R) + front(Rs) + left + front(Ls);
   } else if (sc.order === 'left') {
-    mid = yarn.back + back(Rs) + back(Ls) + needleShape(sc.R) + front(Rs) + left + front(Ls);
+    mid = back(Rs) + back(Ls) + needleShape(sc.R) + front(Rs) + left + front(Ls);
   } else {
-    mid = yarn.back + back(Ls) + left + back(Rs) + needleShape(sc.R) + front(Ls) + front(Rs);
+    mid = back(Ls) + left + back(Rs) + needleShape(sc.R) + front(Ls) + front(Rs);
   }
   if (sc.flip !== 1) {
-    // turning the work: only the knitting turns, not the needles
     const turn = (html) => `<g transform="translate(${MID} 0) scale(${sc.flip.toFixed(3)} 1) translate(${-MID} 0)">${html}</g>`;
-    setLayer(svg, cache, 'found', turn(fabric(sc)));
+    const all = back(Ls) + back(Rs) + left + needleShape(sc.R) + front(Ls) + front(Rs);
+    setLayer(svg, cache, 'found', yarn.back + turn(fabric(sc)));
     setLayer(svg, cache, 'back', '');
-    setLayer(svg, cache, 'hook', turn(yarn.back + back(Ls) + back(Rs)) + left + needleShape(sc.R) + turn(front(Ls) + front(Rs)));
-    setLayer(svg, cache, 'over', turn(yarn.front));
+    setLayer(svg, cache, 'hook', turn(all));
+    setLayer(svg, cache, 'over', yarn.front);
     drawOverlay(svg, sc, cache);
     return;
   }
 
   // M1: the bar, twisted shut under the new stitch
-  const twists = loops.filter((l) => l.made && l.on === 'R' && !sc.st.pend.some((q) => q.id === l.id)).map((l) => rowShape('x', l.foot.x, l.foot.y, 13, 'kst fresh')).join('');
+  const twists = loops.filter((l) => l.made && l.on === 'R' && !sc.st.pend.some((q) => q.id === l.id)).map((l) => stitchPath(rowShape('x', l.foot.x, l.foot.y, 13), true)).join('');
   const holes = loops.filter((l) => l.yo && l.op > 0.5)
-    .map((l) => `<ellipse class="khole" cx="${r(l.foot.x)}" cy="${r(l.foot.y + 7)}" rx="7" ry="8"/>`).join('');
+    .map((l) => `<ellipse class="khole" cx="${r(l.foot.x)}" cy="${r(l.foot.y + 7)}" rx="6" ry="7"/>`).join('');
+  const shade = `<g class="needle-shadows">${sc.co ? '' : needleShadow(sc.L) + needleShadow(sc.R)}</g>`;
 
-  setLayer(svg, cache, 'found', (heldBack ? held : '') + fabric(sc) + twists + holes);
-  setLayer(svg, cache, 'back', '');
+  setLayer(svg, cache, 'found', yarn.back + (heldBack ? held : '') + fabric(sc) + twists + holes);
+  setLayer(svg, cache, 'back', shade);
   setLayer(svg, cache, 'hook', mid);
   setLayer(svg, cache, 'over', (heldBack ? '' : held) + yarn.front);
   drawOverlay(svg, sc, cache);

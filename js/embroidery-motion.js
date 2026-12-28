@@ -2,25 +2,21 @@
 //
 // prepare() turns a stitch's steps (js/embroidery.js) into clips, as js/motion.js
 // does for crochet. Every thread on the surface is a list of points with a curve
-// drawn through them, so pulling one snug just moves its points. Thread behind
-// the fabric is shown faintly, as a dashed line.
+// drawn through them, so pulling one snug just moves its points. The loose thread
+// to the needle is a Rope (js/yarn.js): it drapes, trails after the needle and is
+// drawn down into the stitch. Thread behind the fabric is a faint dashed line.
 //
 // A needle is a pose { x, y, a }: its tip, and the angle from the tip to the eye.
 
 import { W, H, drawOverlay, setLayer } from './scene.js';
 import { sequence } from './motion.js';
+import { clamp, curve, ease, lerp, mix, pathLength, r, Rope, seg, smooth, strand, track, upTo } from './yarn.js';
 
 const LEN = 76; // needle length
 const EYE = 68; // the eye's distance from the tip
 const RISE = -52; // the angle a needle comes up at
 
-const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-const ease = (t) => { const k = clamp(t); return k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; };
-const seg = (t, a, b) => ease(clamp((t - a) / (b - a)));
-const lerp = (a, b, k) => a + (b - a) * k;
-const mix = (p, q, k) => [lerp(p[0], q[0], k), lerp(p[1], q[1], k)];
 const mixAll = (a, b, k) => a.map((p, i) => mix(p, b[i], k));
-const r = (n) => Math.round(n * 10) / 10;
 const mixPose = (p, q, k) => ({ x: lerp(p.x, q.x, k), y: lerp(p.y, q.y, k), a: lerp(p.a, q.a, k) });
 const along = (p, s) => {
   const a = (p.a * Math.PI) / 180;
@@ -32,33 +28,40 @@ const placed = (p, s, a) => {
   return { x, y, a };
 };
 
-/** An SVG path through points; sharp (0..1) straightens it into corners. */
-function curve(pts, sharp = 0) {
-  const k = (1 - sharp) / 6;
-  let d = `M${r(pts[0][0])},${r(pts[0][1])}`;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i - 1] || pts[i];
-    const b = pts[i];
-    const c = pts[i + 1];
-    const e = pts[i + 2] || c;
-    d += ` C${r(b[0] + (c[0] - a[0]) * k)},${r(b[1] + (c[1] - a[1]) * k)} ${r(c[0] - (e[0] - b[0]) * k)},${r(c[1] - (e[1] - b[1]) * k)} ${r(c[0])},${r(c[1])}`;
+/** n points spaced evenly along a curve through pts. */
+function resample(pts, n, sharp = 0) {
+  const line = smooth(pts, sharp, 3).pts;
+  const total = pathLength(line) || 1;
+  const out = [line[0]];
+  let done = 0;
+  for (let i = 1; i < line.length && out.length < n; i++) {
+    const len = Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+    while (out.length < n - 1 && done + len >= (total * out.length) / (n - 1)) {
+      out.push(mix(line[i - 1], line[i], ((total * out.length) / (n - 1) - done) / len));
+    }
+    done += len;
   }
-  return d;
+  while (out.length < n) out.push(line.at(-1));
+  return out;
 }
 
-/** The loose thread from the fabric to the needle's eye, as n points with some slack. */
-function slackLine(from, eye, n = 5, sag = 16) {
-  return Array.from({ length: n }, (_, i) => {
-    const w = i / (n - 1);
-    const p = mix(from, eye, w);
-    return [p[0], p[1] + Math.sin(w * Math.PI) * sag];
-  });
-}
+/** A straight thread, as n points. */
+const straight = (from, to, n) => Array.from({ length: n }, (_, i) => mix(from, to, i / (n - 1)));
 
 // ---------- state ----------
 
 /** Resting beside the last hole, point down, ready for the next. */
-const hover = (p) => ({ x: p[0] + 26, y: p[1] - 12, a: -50 });
+const hover = (p) => {
+  const x = p[0] + 22;
+  // steeper near the right edge, so all of the needle stays in the picture
+  const lean = (Math.acos(clamp((322 - x) / EYE, 0.05, 0.643)) * 180) / Math.PI;
+  return { x, y: p[1] - 13, a: -lean };
+};
+/** A pose given by the needle's middle: turning about it is how fingers turn a needle. */
+const byMiddle = (pose) => { const [x, y] = along(pose, LEN / 2); return { x, y, a: pose.a }; };
+const fromMiddle = (m) => placed([m.x, m.y], LEN / 2, m.a);
+/** The needle's way through poses [[time, pose], ...], flowing through the ones between. */
+const travel = (t, keys) => fromMiddle(track(t, keys.map(([k, pose]) => [k, byMiddle(pose)])));
 /** Held across the hole while thread is wound round it. */
 const wrapPose = (p) => ({ x: p[0] - 22, y: p[1] - 2, a: -24 });
 /** Part of the way up through the fabric (bullion). */
@@ -89,7 +92,7 @@ function advance(pre, m) {
       break;
     case 'down':
       if (m.knot) s.els.push({ id: `k${s.next++}`, z: 2, knot: m.knot, at: mix(s.anchor, m.at, 0.5) });
-      else if (!m.short) s.els.push({ id: m.id || `t${s.next++}`, z: 0, c: s.c, open: m.open, pts: m.shape || slackLine(s.anchor, m.at, 3, 0) });
+      else if (!m.short) s.els.push({ id: m.id || `t${s.next++}`, z: 0, c: s.c, open: m.open, pts: m.shape || straight(s.anchor, m.at, 3) });
       s.below = m.at;
       s.belowC = s.c;
       s.anchor = null;
@@ -120,7 +123,8 @@ function advance(pre, m) {
 //
 // Each returns a scene: { els, backs, needle: { pose, from, to, under }, thread, ... }.
 // The needle shows between `from` and `to` along its length; the rest is behind
-// the fabric. `thread` is the working thread from the surface to the eye.
+// the fabric. `loose` is the working thread from the surface to the eye ({ from, to,
+// slack }); with a `shape` it is on its way to becoming that stitch, `k` of the way.
 
 const base = (stitch, st, o = {}) => ({ stitch, els: st.els, backs: st.backs, c: st.c, marks: 1, ...o });
 
@@ -141,63 +145,62 @@ function snugged(pre, post, m, k) {
 function clipUp(stitch, pre, post, t, m) {
   const p = m.at;
   const show = m.hold ? 62 : LEN;
-  const a = seg(t, 0.12, 0.6); // the needle comes through
-  const b = m.hold ? 0 : seg(t, 0.6, 1); // and is drawn clear
-  const out = placed(p, a * show, 180 + RISE);
+  const a = m.hold ? seg(t, 0.12, 0.8) : seg(t, 0.1, 0.52); // the needle comes through
+  const out = (s) => placed(p, s, 180 + RISE);
   const backs = post.backs === pre.backs ? post.backs : post.backs.map((l, i) => (i >= pre.backs.length ? { line: l, p: seg(t, 0, 0.35) } : l));
-  const pose = b > 0 ? mixPose({ ...out, a: 180 + RISE }, { ...hover(p), a: 310 }, b) : out;
-  // the thread follows the eye out of the hole
+  const free = !m.hold && t > 0.5;
+  // drawn clear, it is turned over in the fingers, ready to go down again
+  const over = { x: p[0] + 62, y: p[1] - 66, a: 212 };
+  const pose = free ? travel(t, [[0.5, out(LEN)], [0.74, over], [1, { ...hover(p), a: 360 + hover(p).a }]]) : out(a * show);
   const eye = along(pose, EYE);
   return base(stitch, post, {
-    backs, els: snugged(pre, post, m, seg(t, 0.55, 1)),
-    needle: a > 0 ? { pose, from: 0, to: b > 0 ? LEN : a * show } : null,
-    thread: b > 0 ? slackLine(p, eye, 5, 16 * b) : null,
+    backs, els: snugged(pre, post, m, seg(t, 0.5, 1)),
+    needle: a > 0 ? { pose, from: 0, to: free ? LEN : a * show, hole: free ? null : p } : null,
+    // the thread follows the eye out of the hole
+    loose: free ? { from: p, to: eye, slack: 0.02 + 0.16 * seg(t, 0.6, 1) } : null,
   });
 }
 
 function clipDown(stitch, pre, post, t, m) {
   const from = pre.anchor;
   const q = m.at;
-  const go = seg(t, 0, 0.38); // to the hole
-  const sink = seg(t, 0.38, 0.75); // through it
-  const tight = seg(t, 0.6, 1); // the thread is drawn down
+  const go = seg(t, 0, 0.4); // to the hole
+  const sink = seg(t, 0.36, 0.76); // through it
+  const tight = seg(t, 0.58, 1); // the thread is drawn down
   const enter = { x: q[0], y: q[1], a: -58 };
   const start = rest(pre).pose;
-  const pose = sink > 0 ? placed(q, sink * LEN, -58) : mixPose(start, enter, go);
+  // over the cloth in a low arc, coming down on the hole
+  const lift = { x: lerp(start.x, enter.x, 0.55), y: Math.min(start.y, enter.y) - 9, a: lerp(start.a, enter.a, 0.4) };
+  const pose = t < 0.4 && sink <= 0 ? travel(t, [[0, start], [0.2, lift], [0.38, enter]]) : placed(q, sink * LEN, -58);
   const eye = sink * LEN < EYE ? along(pose, EYE) : q;
   const el = post.els.at(-1);
-  const needle = sink < 1 ? { pose, from: sink * LEN, to: LEN } : null;
+  const needle = sink < 1 ? { pose, from: sink * LEN, to: LEN, hole: sink > 0 ? q : null } : null;
+  const slack = lerp(0.18, 0.1, go);
 
   if (m.knot) {
     const s0 = lerp(30, 5, go); // the wraps slide to the tip
     const at = el.at;
-    const k = seg(t, 0.55, 1);
+    const k = seg(t, 0.55, 0.9);
     const coilAt = sink > 0 ? q : null;
     return base(stitch, post, {
       els: [...post.els.slice(0, -1), { ...el, k }],
       needle,
       coils: k < 0.6 ? { ...pre.wraps, p: 1, s: s0, pose: coilAt ? { ...enter } : pose, gather: go } : null,
       foot: k < 0.6 ? [from, along(sink > 0 ? enter : pose, s0)] : null,
-      thread: sink < 1 ? slackLine(at, eye, 5, 14 * (1 - tight)) : null,
+      loose: sink < 1 ? { from: mix(along(pose, s0), at, seg(t, 0.2, 0.5)), to: eye, slack: 0.5 * (1 - go) + 0.1 } : null,
     });
   }
-  if (m.short) {
-    return base(stitch, post, { needle, thread: sink < 1 ? slackLine(from, eye, 5, 12 * (1 - tight)) : null });
-  }
-  const shape = el.pts;
-  const n = shape.length;
-  const loose = shape.map((p, i) => {
-    const w = i / (n - 1);
-    const bow = Math.sin(w * Math.PI) * 14 * (1 - tight);
-    return [p[0] + (eye[0] - q[0]) * w ** 1.6, p[1] + (eye[1] - q[1]) * w ** 1.6 + bow];
+  if (m.short) return base(stitch, post, { needle, loose: sink < 1 ? { from, to: eye, slack } : null });
+  if (tight >= 1) return base(stitch, post, { needle });
+  return base(stitch, post, {
+    els: post.els.slice(0, -1), needle,
+    loose: { from, to: eye, slack: lerp(slack, 0.3, seg(t, 0.4, 0.7)), shape: el, k: tight },
   });
-  const pts = go < 1 ? mixAll(slackLine(from, eye, n, 16), loose, go) : loose;
-  return base(stitch, post, { els: [...post.els.slice(0, -1), { ...el, pts }], needle });
 }
 
 function clipWrap(stitch, pre, post, t, m) {
   const k = seg(t, 0, 0.25);
-  const p = clamp((t - 0.2) / 0.75);
+  const p = lerp(clamp((t - 0.2) / 0.76), ease((t - 0.2) / 0.76), 0.6);
   const to = rest(post);
   const pose = mixPose(rest(pre).pose, to.pose, k);
   const eye = along(pose, EYE);
@@ -212,14 +215,15 @@ function clipWrap(stitch, pre, post, t, m) {
     pulled[pulled.length - 1] = slack.at(-1);
     return base(stitch, post, { needle: { ...to, pose }, coils: p > 0 ? coils : null, tail: pulled, foot: p > 0 ? [pre.anchor, along(pose, s)] : null });
   }
-  const end = along(pose, s + coilGap(coils) * m.n * p);
+  // the hand's end of the thread goes round and round the needle
+  const w = ((pose.a + 90) * Math.PI) / 180;
+  const round = 7 * Math.cos(2 * Math.PI * m.n * p);
+  const mid = along(pose, s + coilGap(coils) * m.n * p);
+  const end = [mid[0] + Math.cos(w) * round, mid[1] + Math.sin(w) * round];
   return base(stitch, post, {
     needle: { ...to, pose }, coils: p > 0 ? coils : null,
     foot: p > 0 ? [pre.anchor, along(pose, s)] : null,
-    // the hand's end of the thread: from the last wrap, out in a loop, back to the eye
-    thread: p > 0
-      ? [end, [end[0] + 10, end[1] + 34], [end[0] + 58, end[1] + 30], [eye[0] + 26, eye[1] + 20], eye]
-      : slackLine(pre.anchor, eye),
+    loose: { from: p > 0 ? end : pre.anchor, to: eye, slack: 0.18 + 0.5 * seg(t, 0, 0.4) },
   });
 }
 
@@ -241,7 +245,7 @@ function clipRoll(stitch, pre, post, t, m) {
   return base(stitch, post, {
     els: [...post.els.slice(0, -1), { ...el, to: tip }],
     needle: { pose: out && a < 0.05 ? heldPose(from) : p, from: 0, to: a < 0.2 ? 62 + a * 70 : LEN },
-    thread: a > 0.3 ? slackLine(end, along(p, EYE), 5, 14) : null,
+    loose: a > 0.3 ? { from: end, to: along(p, EYE), slack: 0.15 } : null,
   });
 }
 
@@ -256,9 +260,9 @@ function clipUnder(stitch, pre, post, t, m) {
   const lined = { x: p[0], y: p[1], a: near(ang, start.a) };
   const past = { ...placed(q, LEN - 12, lined.a) };
   const restPose = hover(post.anchor);
-  let pose = mixPose(start, lined, a);
-  if (b > 0) pose = mixPose(lined, past, b);
-  if (c > 0) pose = mixPose(past, { ...restPose, a: near(restPose.a, past.a) }, c);
+  const away = { ...restPose, a: near(restPose.a, past.a) };
+  const pose = b <= 0 ? travel(t, [[0, start], [0.25, lined]]) : c <= 0 ? mixPose(lined, past, b)
+    : travel(t, [[0.7, past], [1, away]]);
   const n = m.adds.length;
   const fresh = post.els.slice(-n);
   const done = clamp((t - 0.55) / 0.45) * n;
@@ -268,7 +272,7 @@ function clipUnder(stitch, pre, post, t, m) {
   return base(stitch, post, {
     els: [...post.els.slice(0, -n), ...shown],
     needle: { pose, from: 0, to: LEN, under: b > 0 && c < 0.15 },
-    thread: slackLine(end, along(pose, EYE), 5, 12),
+    loose: { from: end, to: along(pose, EYE), slack: 0.14 },
   });
 }
 
@@ -306,21 +310,26 @@ export function prepare(stitch) {
 
 // ---------- drawing ----------
 
-/** One thread: a body, and a fine line that gives it some twist. */
-function thread(d, c = '', p = 1) {
-  const reveal = p < 1 ? ` pathLength="1" style="stroke-dasharray:1 2;stroke-dashoffset:${r(100 - p * 100) / 100}"` : '';
-  return `<path class="floss-edge ${c}"${reveal} d="${d}"/><path class="floss ${c}"${reveal} d="${d}"/>${p < 1 ? '' : `<path class="floss-twist ${c}" d="${d}"/>`}`;
+// how thick each kind of thread is
+const WIDTH = { thin: 3.2, laid: 9.5 };
+
+/** A stitched thread; p (0..1) is how much of it is there yet. */
+function thread(pts, c = '', { p = 1, sharp = 0, w = WIDTH[c] || 5, shadow = false } = {}) {
+  const line = smooth(pts, sharp, 4).pts;
+  return strand(p < 1 ? upTo(line, p) : line, c === 'two' || c === 'laid' ? 'wool' : 'new', { w, shadow });
 }
 
 function knot(el) {
   const k = el.k ?? 1;
   if (k < 0.1) return '';
-  const big = el.knot === 'colonial' ? 1.2 : 1;
   const [x, y] = el.at;
+  const ring = Array.from({ length: 10 }, (_, i) => { const a = -2.4 + (i / 9) * Math.PI * 2.1; return [Math.cos(a) * 6, Math.sin(a) * 5.2]; });
   const lines = el.knot === 'colonial'
-    ? '<path class="knot-line" d="M-6,-3 C-2,-9 3,3 7,-2 M-7,2 C-2,8 3,-2 6,5"/>'
-    : '<path class="knot-line" d="M-7,-1 A7,5.5 0 0 1 7,-1 M-5,4 A6,5 0 0 0 7,2 M-2,1 A3,2.4 0 1 1 2,2"/>';
-  return `<g transform="translate(${r(x)} ${r(y)}) scale(${r(k * big * 10) / 10})"><ellipse class="knot" rx="9.5" ry="8.5"/>${lines}</g>`;
+    ? thread(ring) + thread([[-7, 3], [-3, -4], [2, 2], [7, -3]], '', { w: 4.6 })
+    : thread(ring) + thread([[-5.5, 1.5], [-1, -3], [4, -1.5], [6, 2]], '', { w: 4.6 });
+  // it draws in and tightens
+  const size = lerp(1.35, el.knot === 'colonial' ? 1.12 : 0.98, k);
+  return `<g transform="translate(${r(x)} ${r(y)}) rotate(${r((1 - k) * -70)}) scale(${size.toFixed(3)})" opacity="${r(clamp(k * 3))}"><ellipse class="knot-shadow" cx="1.5" cy="3" rx="9.5" ry="8.5"/>${lines}</g>`;
 }
 
 /** A bullion's coil lying from one hole to the other. */
@@ -329,8 +338,11 @@ function bullion(el) {
   const deg = (Math.atan2(el.to[1] - el.from[1], el.to[0] - el.from[0]) * 180) / Math.PI;
   const step = len / el.coil;
   let s = '';
-  for (let i = 0; i < el.coil; i++) s += `<ellipse class="coil" cx="${r(step * (i + 0.5))}" cy="0" rx="${r(step * 0.62)}" ry="8.5" transform="rotate(10 ${r(step * (i + 0.5))} 0)"/>`;
-  return `<g transform="translate(${r(el.from[0])} ${r(el.from[1])}) rotate(${r(deg)})">${s}</g>`;
+  for (let i = 0; i < el.coil; i++) {
+    const x = step * (i + 0.5);
+    s += thread([[x - 1.8, 7], [x - 1.2, 3], [x + 1.2, -3], [x + 1.8, -7]], '', { w: step * 0.92 });
+  }
+  return `<g transform="translate(${r(el.from[0])} ${r(el.from[1])}) rotate(${r(deg)})"><rect class="knot-shadow" x="0" y="-4" width="${r(len)}" height="15" rx="7"/>${s}</g>`;
 }
 
 function element(el) {
@@ -338,11 +350,11 @@ function element(el) {
   if (el.coil) return bullion(el);
   if (el.open) {
     // two halves of a thread, parted in the middle where a needle splits it
-    const n = el.pts.length - 1;
-    const half = (side) => curve(el.pts.map(([x, y], i) => [x, y + side * el.open * Math.sin((i / n) * Math.PI)]));
+    const pts = resample(el.pts, 7);
+    const half = (side) => pts.map(([x, y], i) => [x, y + side * el.open * Math.sin((i / 6) * Math.PI)]);
     return thread(half(-1), 'thin') + thread(half(1), 'thin');
   }
-  return thread(curve(el.pts, el.sharp), el.c, el.p ?? 1);
+  return thread(el.pts, el.c, { sharp: el.sharp, p: el.p ?? 1 });
 }
 
 const coilGap = (c) => (c.style === 'eight' ? 9 : c.n > 4 ? 5.2 : 6);
@@ -358,9 +370,9 @@ function coils(c) {
     if (p <= 0) break;
     const x = r(c.s + gap * i);
     const lean = c.style === 'eight' ? (i % 2 ? -7 : 7) : 3;
-    const dash = (q) => `pathLength="1" style="stroke-dasharray:1 2;stroke-dashoffset:${r(100 - q * 100) / 100}"`;
-    back += `<path class="floss" ${dash(clamp(p * 2))} d="M${x},7 Q${r(x + lean + 3)},0 ${r(x + lean)},-7"/>`;
-    if (p > 0.5) front += `<path class="floss-edge" ${dash(p * 2 - 1)} d="M${r(x + lean)},-7 Q${r(x - 3)},0 ${r(x + gap * 0.5)},7"/><path class="floss" ${dash(p * 2 - 1)} d="M${r(x + lean)},-7 Q${r(x - 3)},0 ${r(x + gap * 0.5)},7"/>`;
+    const at = (pts, q) => thread(upTo(smooth(pts, 0, 2).pts, q), '', { w: 4.6 });
+    back += at([[x, 7], [x + lean * 0.5 + 2, 0], [x + lean, -7]], clamp(p * 2));
+    if (p > 0.5) front += at([[x + lean, -7], [x + lean * 0.5 - 3, 0], [x + gap * 0.5, 7]], p * 2 - 1);
   }
   const tf = `transform="translate(${r(c.pose.x)} ${r(c.pose.y)}) rotate(${r(c.pose.a)})"`;
   return { back: `<g ${tf}>${back}</g>`, front: `<g ${tf}>${front}</g>` };
@@ -368,11 +380,33 @@ function coils(c) {
 
 function needleShape(n) {
   if (!n || n.to - n.from < 1) return '';
-  const w = (s) => (s < 22 ? lerp(0.4, 2.6, s / 22) : s > LEN - 5 ? 2.2 : 2.6);
-  const stops = [n.from, ...[22, LEN - 5].filter((s) => s > n.from && s < n.to), n.to];
+  const w = (s) => (s < 24 ? lerp(0.35, 2.3, Math.sin((s / 24) * (Math.PI / 2))) : s > EYE - 10 ? lerp(2.9, 2.1, clamp((s - EYE - 2) / 6)) : 2.3);
+  const stops = [n.from, ...[6, 12, 24, EYE - 10, EYE - 6, EYE + 2, LEN - 2].filter((s) => s > n.from && s < n.to), n.to];
   const outline = [...stops.map((s) => `${r(s)},${r(-w(s))}`), ...[...stops].reverse().map((s) => `${r(s)},${r(w(s))}`)];
   const eye = n.from < EYE - 6 && n.to >= EYE + 5 ? `<ellipse class="eye" cx="${EYE}" cy="0" rx="4.5" ry="1.1"/>` : '';
-  return `<g transform="translate(${r(n.pose.x)} ${r(n.pose.y)}) rotate(${r(n.pose.a)})"><polygon class="pin" points="${outline.join(' ')}"/>${eye}</g>`;
+  const shine = n.to - n.from > 10 ? `<path class="pin-shine" d="M${r(Math.max(n.from, 8) + 2)},-0.8H${r(n.to - 4)}"/>` : '';
+  // the shadow falls away from the needle where it stands off the cloth
+  const [a, b] = [along(n.pose, n.from), along(n.pose, n.to)];
+  const low = n.hole && Math.hypot(a[0] - n.hole[0], a[1] - n.hole[1]) < 2 ? [0, 9] : n.hole ? [9, 0] : [6, 8];
+  const shadow = n.under ? '' : `<path class="pin-shadow" d="M${r(a[0] + low[0] * 0.5)},${r(a[1] + low[0])}L${r(b[0] + low[1] * 0.5)},${r(b[1] + low[1])}"/>`;
+  const dimple = n.hole ? `<ellipse class="dimple" cx="${r(n.hole[0])}" cy="${r(n.hole[1])}" rx="5.5" ry="3.6"/>` : '';
+  return `${dimple}${shadow}<g transform="translate(${r(n.pose.x)} ${r(n.pose.y)}) rotate(${r(n.pose.a)})"><polygon class="pin" points="${outline.join(' ')}"/>${shine}${eye}</g>`;
+}
+
+/** The loose thread between the cloth and the needle's eye. */
+function looseThread(sc, cache, dt) {
+  const l = sc.loose;
+  if (!l) { cache.rope = null; return ''; }
+  cache.rope ||= new Rope(10);
+  let pts = cache.rope.update(l.from, l.to, dt, { slack: l.slack, weight: l.weight || 1000, drag: 0.5, stiff: 0.5 });
+  let sharp = 0;
+  if (l.shape) {
+    // it lies down into its stitch, and is drawn snug
+    sharp = (l.shape.sharp || 0) * l.k;
+    const goal = resample(l.shape.pts, pts.length, l.shape.sharp);
+    pts = pts.map((p, i) => mix(p, goal[i], l.k));
+  }
+  return thread(pts, l.shape ? l.shape.c : sc.c, { sharp, shadow: !(l.k > 0.9) });
 }
 
 const SIDE = { n: [0, -10], s: [0, 21], e: [13, 5], w: [-13, 5] };
@@ -408,7 +442,7 @@ function marks(stitch, op) {
 }
 
 /** Draw a scene into the player's SVG layers. */
-export function draw(svg, sc, cache) {
+export function draw(svg, sc, cache, dt) {
   const backs = sc.backs.map((b) => {
     const { line, p, op = 1 } = b.line ? b : { line: b, p: 1 };
     const to = mix(line[0], line[1], p);
@@ -421,10 +455,12 @@ export function draw(svg, sc, cache) {
   const pin = needleShape(sc.needle);
   const under = sc.needle?.under;
   const c = coils(sc.coils);
-  const loose = (pts) => (pts ? thread(curve(pts), sc.c) : '');
+  const loose = (pts) => (pts ? thread(pts, sc.c) : '');
+  const working = looseThread(sc, cache, dt);
+
   setLayer(svg, cache, 'found', ground(sc.stitch, sc.marks) + backs + m.holes);
-  setLayer(svg, cache, 'back', low + (under ? pin : '') + high + m.letters);
-  setLayer(svg, cache, 'hook', loose(sc.foot) + loose(sc.tail) + c.back + (under ? '' : pin) + c.front + loose(sc.thread));
+  setLayer(svg, cache, 'back', low + (under ? pin : '') + high + (sc.loose?.shape ? working : '') + m.letters);
+  setLayer(svg, cache, 'hook', loose(sc.foot) + loose(sc.tail) + c.back + (under ? '' : pin) + c.front + (sc.loose?.shape ? '' : working));
   setLayer(svg, cache, 'over', '');
   drawOverlay(svg, sc, cache);
 }

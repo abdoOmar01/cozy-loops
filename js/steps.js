@@ -29,6 +29,7 @@ const ENGINES = {
 };
 
 const HOLD_MS = 900; // pause on the end of each step during autoplay
+const SETTLE_MS = 800; // how long yarn may go on swinging after a step
 const WAIT_3D_MS = 1500; // how long to wait for the 3D code before starting flat
 
 let stage3D; // a promise for the shared 3D stage, or null where it can't run
@@ -82,16 +83,18 @@ export function createPlayer(root, stitch, terms, { onFrame, modeSwitch } = {}) 
   let raf = 0;
   let hold = 0;
   let last = 0;
+  let ended = 0; // when the clip being shown came to its end
   let lastCount = null;
   let view = null; // the 3D stage, once it's showing this stitch
   let stopped = false;
 
-  function paint() {
+  /** Draw the moment being shown. dt: seconds since the last frame while playing, so loose yarn can swing. */
+  function paint(dt) {
     const sc = frames[current].scene(t);
     if (view) {
-      view.draw(sc);
+      view.draw(sc, dt);
       drawOverlay(svg, sc, cache);
-    } else engine.draw(svg, sc, cache);
+    } else engine.draw(svg, sc, cache, dt);
     const count = engine.badge(sc);
     if (count !== lastCount) {
       lastCount = count;
@@ -115,12 +118,15 @@ export function createPlayer(root, stitch, terms, { onFrame, modeSwitch } = {}) 
   function tick(now) {
     const dt = Math.min(64, now - last);
     last = now;
-    t = Math.min(1, t + (dt * (slow ? 0.5 : 1)) / frames[current].dur);
-    paint();
+    const speed = slow ? 0.5 : 1;
     if (t < 1) {
-      raf = requestAnimationFrame(tick);
-      return;
+      t = Math.min(1, t + (dt * speed) / frames[current].dur);
+      ended = now;
     }
+    paint((dt * speed) / 1000);
+    // after the movement, loose yarn takes a moment to settle
+    if (t < 1 || (now - ended) * speed < SETTLE_MS) raf = requestAnimationFrame(tick);
+    if (t < 1 || !running) return;
     running = false;
     if (playing) hold = setTimeout(() => show((current + 1) % frames.length), HOLD_MS * (slow ? 1.6 : 1));
   }
@@ -137,7 +143,7 @@ export function createPlayer(root, stitch, terms, { onFrame, modeSwitch } = {}) 
       return;
     }
     t = 0;
-    paint();
+    paint(0);
     running = true;
     last = performance.now();
     raf = requestAnimationFrame(tick);

@@ -7,11 +7,9 @@
 
 import { simulate } from './stitches.js';
 import * as G from './scene.js';
+import { clamp, ease, lerp, track } from './yarn.js';
 
-const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const seg = (t, a, b) => clamp((t - a) / (b - a));
-const lerp = (a, b, k) => a + (b - a) * k;
 const { lerpPose, lerpPt, LOOP_X0: X0, LOOP_DX: DX } = G;
 
 // ---------- state between steps ----------
@@ -247,9 +245,10 @@ const isInside = (p) => !!p.d3?.inside;
  */
 function travel(from, to, t) {
   const pts = [...G.wayIn(G.depth(from)).reverse(), ...G.wayIn(G.depth(to))];
-  const u = clamp(t) * (pts.length - 1);
+  // it slows where it changes direction, but only stops at the end
+  const u = lerp(clamp(t), ease(t), 0.55) * (pts.length - 1);
   const i = Math.min(pts.length - 2, Math.floor(u));
-  return G.lerpDepth(pts[i], pts[i + 1], ease(u - i));
+  return G.lerpDepth(pts[i], pts[i + 1], lerp(u - i, ease(u - i), 0.55));
 }
 
 /** Where the yarn of the live loop comes out of the work: the last thing made, if any. */
@@ -352,9 +351,7 @@ function clipInsert(stitch, fr, t) {
   const { pre, post } = fr;
   const d = G.shaftDir(post.pose.a);
   const approach = { x: post.pose.x + d.x * 46, y: post.pose.y + d.y * 46, a: post.pose.a };
-  const pose = t < 0.55
-    ? lerpPose(pre.pose, approach, ease(seg(t, 0, 0.55)))
-    : lerpPose(approach, post.pose, ease(seg(t, 0.55, 1)));
+  const pose = track(t, [[0, pre.pose], [0.52, approach], [1, post.pose]]);
   pose.d3 = travel(pre.pose, post.pose, t);
   const n = t > 0.85 ? post.loops : pre.loops; // a picked-up loop joins the hook at the end
   return build(stitch, fr, { pose, loops: loopsList(n), count: n, over: t > 0.3 ? post.front : null, into: post.inserted, highlight: true });
@@ -370,9 +367,7 @@ function clipLengthen(stitch, fr, t) {
 function clipAround(stitch, fr, t) {
   const { pre, post } = fr;
   const approach = G.pose('around-approach', stitch, fr.at);
-  const pose = t < 0.45
-    ? lerpPose(pre.pose, approach, ease(seg(t, 0, 0.45)))
-    : lerpPose(approach, post.pose, ease(seg(t, 0.45, 1)));
+  const pose = track(t, [[0, pre.pose], [0.45, approach], [1, post.pose]]);
   pose.d3 = travel(pre.pose, post.pose, t);
   return build(stitch, fr, { pose, over: post.front, into: post.inserted });
 }
@@ -578,7 +573,7 @@ function duration(fr) {
   const s = fr.step;
   switch (s.a) {
     case 'slipknot': return 900;
-    case 'yo': return s.n > 3 ? 2700 + 500 * (s.n - 3) : 900 * (s.n || 1);
+    case 'yo': return s.n > 3 ? 3000 + 600 * (s.n - 3) : 1150 * (s.n || 1);
     case 'lengthen': return 1500;
     case 'insert': return 1300;
     case 'around': return 1500;

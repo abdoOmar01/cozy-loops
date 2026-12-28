@@ -433,8 +433,32 @@ class Stage {
     if (!from && sc.yarnFrom) from = [sc.yarnFrom.x, sc.yarnFrom.y, 0];
     if (from) {
       const behind = Math.min(-26, from[2] - 6);
-      this.tube(curve([from, [from[0] + 22, from[1] + 17, behind], [from[0] + (330 - from[0]) * 0.55, Math.max(from[1] + 34, 212), -44], [350, 230, -52], [428, 214, -66]], 48), 'yarn');
+      const [dx, dy] = this.swing(from);
+      this.tube(curve([from, [from[0] + 22 + dx * 0.4, from[1] + 17 + dy * 0.4, behind], [from[0] + (330 - from[0]) * 0.55 + dx, Math.max(from[1] + 34, 212) + dy, -44], [350, 230, -52], [428, 214, -66]], 48), 'yarn');
     }
+  }
+
+  /**
+   * How far the middle of the loose yarn is behind its end: it follows on a soft
+   * spring, so it trails the hook and swings a little before it settles.
+   */
+  swing(from) {
+    const dt = this.dt;
+    const jumped = this.lag && Math.hypot(from[0] - this.lag.x, from[1] - this.lag.y) > 90;
+    if (dt == null || !this.lag || jumped) {
+      this.lag = { x: from[0], y: from[1], vx: 0, vy: 0 };
+      return [0, 0];
+    }
+    const l = this.lag;
+    const steps = Math.ceil(dt / 0.008);
+    for (let i = 0; i < steps; i++) {
+      const h = dt / steps;
+      l.vx += ((from[0] - l.x) * 90 - l.vx * 9) * h;
+      l.vy += ((from[1] - l.y) * 90 - l.vy * 9) * h;
+      l.x += l.vx * h;
+      l.y += l.vy * h;
+    }
+    return [l.x - from[0], l.y - from[1]];
   }
 
   /** A loop off the hook: where it hangs, or on its way to what it becomes. */
@@ -760,7 +784,8 @@ class Stage {
 
   // ----- a frame -----
 
-  draw(sc) {
+  draw(sc, dt) {
+    this.dt = dt;
     this.used.clear();
     this.fadedUsed = {};
     this.into = sc.into;

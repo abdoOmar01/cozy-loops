@@ -80,6 +80,7 @@ After changing any file, bump `CACHE_VERSION` in `sw.js` so installed copies pic
 | `js/motion.js` | Turns each crochet step into a motion clip |
 | `js/knit-motion.js` | Knitting animations: two needles, stitches and fabric |
 | `js/embroidery-motion.js` | Embroidery animations: needle, thread and fabric |
+| `js/yarn.js` | Yarn and hand movement shared by the flat animations: plied strands, loose yarn that swings and settles, smooth paths |
 | `js/steps.js` | The animated player (play, pause, slow, replay) |
 | `js/app.js` | Screens, routing, US/UK toggle, install button |
 | `js/vendor/` | The parts of Three.js the 3D view uses |

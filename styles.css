@@ -331,50 +331,51 @@ main { outline: none; max-width: 860px; margin: 0 auto; padding: 8px 16px 48px; 
   font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer;
 }
 .stage-hint { margin: 6px 0 0; text-align: center; font-size: .8rem; color: var(--muted); }
-.stage-svg .post { fill: var(--row); }
-.stage-svg .post.target { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2.5; }
-.stage-svg .top { fill: none; stroke: var(--row-line); stroke-width: 5; }
-.stage-svg .top.target { stroke: var(--accent); }
-.stage-svg .top.thin { stroke-width: 4; }
-.stage-svg .chainlink { fill: none; stroke: var(--row-line); stroke-width: 5; }
-.stage-svg .ring { fill: none; stroke: var(--row-line); stroke-width: 6; }
-.stage-svg .ring.target { stroke: var(--accent); }
-.stage-svg .ringst { fill: none; stroke: var(--accent); stroke-width: 4; }
-.stage-svg .yarn { fill: none; stroke: var(--yarn); stroke-width: 4.5; stroke-linecap: round; opacity: .9; }
-.stage-svg .shaft { stroke: var(--hook); stroke-width: 11; stroke-linecap: round; }
-.stage-svg .tip { fill: var(--hook); }
-.stage-svg .throat { stroke: var(--hook-dark); stroke-width: 1.6; stroke-linecap: round; }
-.stage-svg .loop { fill: none; stroke: var(--row-line); stroke-width: 4.5; stroke-linecap: round; }
-.stage-svg .loop.new { stroke: var(--accent); }
-.stage-svg .loop.through { stroke: var(--sage); stroke-dasharray: 5 4; }
-.stage-svg .legs path { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
-.stage-svg .built-out { fill: none; stroke: var(--accent); stroke-width: 12; stroke-linecap: round; }
-.stage-svg .built-in { fill: none; stroke: var(--accent-soft); stroke-width: 6; stroke-linecap: round; }
-.stage-svg .built-cap { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 3; }
-.stage-svg .built-body { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 3; }
-.stage-svg .built-rib { fill: none; stroke: var(--accent); stroke-width: 1.6; opacity: .6; }
-.stage-svg .built-link { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linecap: round; }
-.stage-svg .airlink { fill: none; stroke: var(--accent); stroke-width: 4; }
-.stage-svg .strand { fill: none; stroke: var(--yarn); stroke-width: 4.5; stroke-dasharray: 8 3; stroke-linecap: round; }
+.stage-svg .hook-body { fill: var(--hook); stroke: var(--hook-dark); stroke-width: 1; stroke-linejoin: round; }
+.stage-svg .throat { fill: none; stroke: var(--hook-dark); stroke-width: 1.6; stroke-linecap: round; }
+.stage-svg .grip { fill: color-mix(in srgb, var(--sage) 78%, var(--ink)); stroke: color-mix(in srgb, var(--sage) 45%, #1c2a1e); stroke-width: 1; }
+.stage-svg .grip-line { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; opacity: .28; }
 .stage-svg .chart-card rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
 .stage-svg .chart-sym { fill: none; color: var(--accent); stroke: var(--accent); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
 .stage-svg .chart-card text { fill: var(--muted); font-size: 10.5px; font-weight: 700; font-family: inherit; }
 .stage-svg .counter rect { fill: var(--accent); }
 .stage-svg .counter text { fill: var(--accent-ink); font-size: 13px; font-weight: 800; font-family: inherit; }
+/* yarn, drawn by strand() in js/yarn.js: a dark edge, the body and the twist of the plies */
+.stage-svg {
+  --wool: color-mix(in srgb, var(--row-line) 60%, var(--row));
+  --wool-dark: color-mix(in srgb, var(--row-line) 58%, #26301f);
+  --new: var(--accent);
+  --new-dark: color-mix(in srgb, var(--accent) 62%, #2a1206);
+}
+.stage-svg .y { --c: var(--wool); --d: var(--wool-dark); }
+.stage-svg .y.new { --c: var(--new); --d: var(--new-dark); }
+.stage-svg .y.tail { --c: var(--sage); --d: color-mix(in srgb, var(--sage) 58%, #1c2a1e); }
+.stage-svg .y.target { --c: color-mix(in srgb, var(--wool) 55%, var(--ink)); --d: color-mix(in srgb, var(--wool-dark) 45%, var(--ink)); }
+.stage-svg .y path { fill: none; stroke-linejoin: round; }
+.stage-svg .y-edge { stroke: var(--d); stroke-linecap: butt; }
+.stage-svg .y-body { stroke: var(--c); stroke-linecap: round; }
+.stage-svg .y-ply { stroke: var(--d); stroke-linecap: round; opacity: .42; }
+.stage-svg .y-shadow { stroke: #2a1a10; stroke-linecap: round; opacity: .13; }
+
 /* knitting */
-.stage-svg .needle { fill: var(--hook); stroke: var(--hook-dark); stroke-width: 1; }
-.stage-svg .needle-shine { stroke: #fff; stroke-width: 1.4; opacity: .4; stroke-linecap: round; }
-.stage-svg .kfabric { fill: var(--row); }
-.stage-svg .kfabric.over { stroke: var(--surface-2); stroke-width: 3; paint-order: stroke; }
-.stage-svg .kst { fill: none; stroke: var(--row-line); stroke-width: 4.6; stroke-linecap: round; }
-.stage-svg .kst.fresh { stroke: var(--accent); opacity: .75; }
-.stage-svg .khole { fill: var(--surface-2); stroke: var(--accent); stroke-width: 1.5; }
-.stage-svg .kloop { fill: none; stroke: var(--row-line); stroke-width: 5; stroke-linecap: round; }
-.stage-svg .kloop.new { stroke: var(--accent); }
-.stage-svg .kloop.target { stroke: color-mix(in srgb, var(--row-line) 45%, var(--ink)); }
-.stage-svg .kyarn { fill: none; stroke: var(--accent); stroke-width: 4.5; stroke-linecap: round; }
-.stage-svg .kyarn.tail { stroke: var(--sage); }
-.stage-svg .khand { stroke: var(--line); stroke-width: 30; stroke-linecap: round; }
+.stage-svg .needle { fill: var(--hook); stroke: var(--hook-dark); stroke-width: 1; stroke-linejoin: round; }
+.stage-svg .needle-knob { fill: var(--accent); stroke: var(--new-dark); stroke-width: 1; }
+.stage-svg .needle-shine { fill: none; stroke: #fff; stroke-width: 1.5; opacity: .5; stroke-linecap: round; }
+.stage-svg .needle-shade { fill: none; stroke: var(--hook-dark); stroke-width: 2.6; opacity: .4; stroke-linecap: round; }
+.stage-svg .needle-grain { fill: none; stroke: var(--hook-dark); stroke-width: .8; opacity: .65; stroke-linecap: round; }
+.stage-svg .needle-shadow { fill: none; stroke: #2a1a10; stroke-width: 8; stroke-linecap: round; opacity: .1; }
+.stage-svg .kfabric { fill: var(--wool-dark); }
+.stage-svg .kfabric.over { stroke: var(--wool-dark); stroke-width: 2.5; paint-order: stroke; }
+.stage-svg .kst path { fill: none; stroke-linecap: round; }
+.stage-svg .kst-edge { stroke: var(--wool-dark); stroke-width: 8.8; }
+.stage-svg .kst-body { stroke: var(--wool); stroke-width: 7; }
+.stage-svg .kst-lit { stroke: #fff; stroke-width: 1.6; opacity: .2; }
+.stage-svg .kst.fresh .kst-edge { stroke: var(--new-dark); }
+.stage-svg .kst.fresh .kst-body { stroke: color-mix(in srgb, var(--accent) 82%, var(--row)); }
+.stage-svg .khole { fill: var(--surface-2); stroke: var(--new-dark); stroke-width: 1.5; }
+.stage-svg .khand { fill: color-mix(in srgb, var(--line) 80%, #d9a883); stroke: color-mix(in srgb, var(--line) 55%, #9a6a4c); stroke-width: 1.4; }
+.stage-svg .knail { fill: color-mix(in srgb, var(--surface) 55%, var(--line)); opacity: .8; }
+.stage-svg .kcrease { fill: none; stroke: color-mix(in srgb, var(--line) 55%, #9a6a4c); stroke-width: 1.2; stroke-linecap: round; opacity: .7; }
 .stage-svg .klabel { fill: var(--muted); font-size: 11px; font-weight: 700; font-family: inherit; }
 
 /* embroidery */
@@ -384,17 +385,10 @@ main { outline: none; max-width: 860px; margin: 0 auto; padding: 8px 16px 48px; 
 .stage-svg .hole { fill: var(--ink); opacity: .7; }
 .stage-svg .mark { fill: var(--ink); font-size: 13px; font-weight: 800; font-family: inherit; paint-order: stroke; stroke: var(--surface-2); stroke-width: 3.5; stroke-linejoin: round; }
 .stage-svg .behind-cloth { fill: none; stroke: var(--muted); stroke-width: 2.4; stroke-dasharray: 4 5; stroke-linecap: round; opacity: .55; }
-.stage-svg .floss-edge { fill: none; stroke: var(--surface-2); stroke-width: 7.4; stroke-linecap: round; stroke-linejoin: round; }
-.stage-svg .floss { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
-.stage-svg .floss-twist { fill: none; stroke: #fff; stroke-width: 1.2; opacity: .35; stroke-dasharray: 5 4; }
-.stage-svg .floss.thin { stroke-width: 3.2; }
-.stage-svg .floss-edge.thin { stroke-width: 4.6; }
-.stage-svg .floss.two { stroke: var(--row-line); }
-.stage-svg .floss.laid { stroke: var(--row-line); stroke-width: 10; }
-.stage-svg .floss-edge.laid { stroke-width: 12.4; }
-.stage-svg .knot { fill: var(--accent); stroke: var(--surface-2); stroke-width: 1.2; }
-.stage-svg .knot-line { fill: none; stroke: #fff; stroke-width: 1.5; opacity: .55; stroke-linecap: round; }
-.stage-svg .coil { fill: var(--accent); stroke: var(--surface-2); stroke-width: 1.3; }
+.stage-svg .knot-shadow { fill: #2a1a10; opacity: .14; }
+.stage-svg .dimple { fill: #2a1a10; opacity: .2; }
+.stage-svg .pin-shadow { fill: none; stroke: #2a1a10; stroke-width: 4; stroke-linecap: round; opacity: .13; }
+.stage-svg .pin-shine { stroke: #fff; stroke-width: 1; stroke-linecap: round; opacity: .7; }
 .stage-svg .pin { fill: #aeb6bd; stroke: #6f7880; stroke-width: .8; }
 .stage-svg .eye { fill: #4c545b; }
 
