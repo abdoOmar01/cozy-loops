@@ -7,10 +7,26 @@
 // The picture is a 3D view you can drag to turn (js/stage3d.js, loaded when it's
 // first needed) or a flat SVG drawing. The 2D/3D switch picks one and the choice
 // is remembered. Without WebGL the drawing is always flat and the switch is hidden.
+// Knitting and embroidery have flat drawings only.
 
-import { fill } from './stitches.js';
+import { fill, CRAFT_BY_ID } from './crafts.js';
 import { prepare } from './motion.js';
 import { svgShell, drawScene, drawOverlay, EMPTY } from './scene.js';
+import * as knitting from './knit-motion.js';
+import * as embroidery from './embroidery-motion.js';
+
+// What each craft's animations need: prepare(stitch) makes the frames, draw()
+// puts a moment of one into the picture, and badge() is the count above the caption.
+const ENGINES = {
+  crochet: {
+    prepare,
+    draw: drawScene,
+    badge: (sc) => (sc.count == null ? '' : `${sc.count} loop${sc.count === 1 ? '' : 's'} on hook`),
+    has3D: true,
+  },
+  knitting,
+  embroidery,
+};
 
 const HOLD_MS = 900; // pause on the end of each step during autoplay
 const WAIT_3D_MS = 1500; // how long to wait for the 3D code before starting flat
@@ -26,10 +42,12 @@ const load3D = () => {
 };
 
 export function createPlayer(root, stitch, terms, { onFrame, modeSwitch } = {}) {
-  const frames = prepare(stitch);
+  const engine = ENGINES[stitch.craft];
+  const frames = engine.prepare(stitch);
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let slow = localStorage.getItem('slow') === '1';
-  let mode = localStorage.getItem('view') === '2d' ? '2d' : '3d';
+  let mode = !engine.has3D || localStorage.getItem('view') === '2d' ? '2d' : '3d';
+  if (modeSwitch) modeSwitch.hidden = !engine.has3D;
 
   root.innerHTML = `
     <div class="player">
@@ -73,19 +91,20 @@ export function createPlayer(root, stitch, terms, { onFrame, modeSwitch } = {}) 
     if (view) {
       view.draw(sc);
       drawOverlay(svg, sc, cache);
-    } else drawScene(svg, sc, cache);
-    if (sc.count !== lastCount) {
-      lastCount = sc.count;
-      badge.textContent = sc.count == null ? '' : `${sc.count} loop${sc.count === 1 ? '' : 's'} on hook`;
+    } else engine.draw(svg, sc, cache);
+    const count = engine.badge(sc);
+    if (count !== lastCount) {
+      lastCount = count;
+      badge.textContent = count;
     }
-    badge.hidden = frames[current].step.a === 'ring-wrap';
+    badge.hidden = !count || frames[current].step.a === 'ring-wrap';
   }
 
   function label() {
     const frame = frames[current];
     const isDone = frame.step.a === 'done';
     const name = stitch[terms].name.toLowerCase();
-    const text = isDone ? `That’s one ${name}! The card shows how it looks on a chart.` : fill(frame.step.cap, terms);
+    const text = isDone ? stitch.done || `That’s one ${name}!${CRAFT_BY_ID[stitch.craft].onChart}` : fill(frame.step.cap, terms);
     root.querySelector('.step-num').textContent = isDone ? 'Finished' : `Step ${current + 1} of ${frames.length - 1}`;
     root.querySelector('.step-text').textContent = text;
     svg.setAttribute('aria-label', text);

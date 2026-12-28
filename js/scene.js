@@ -384,9 +384,9 @@ export function chartCard(stitch, p) {
   </g>`;
 }
 
-export function counterMarkup(i, n) {
+export function counterMarkup(i, n, word = 'Repeat') {
   return `<g class="counter"><rect x="10" y="10" width="112" height="30" rx="15"/>
-    <text x="66" y="30" text-anchor="middle">Repeat ${i} of ${n}</text></g>`;
+    <text x="66" y="30" text-anchor="middle">${word} ${i} of ${n}</text></g>`;
 }
 
 // ---------- the hook and yarn ----------
@@ -494,7 +494,7 @@ function markup(list, stitch) {
   }).join('');
 }
 
-function setLayer(svg, cache, cls, html) {
+export function setLayer(svg, cache, cls, html) {
   if (cache[cls] === html) return;
   cache[cls] = html;
   svg.querySelector(`.L-${cls}`).innerHTML = html;

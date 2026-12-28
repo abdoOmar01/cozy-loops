@@ -1,4 +1,5 @@
-// Stitch data: the single source of truth for the app.
+// Crochet stitch data. Knitting and embroidery have their own files, and
+// js/crafts.js brings the three together.
 //
 // Text may contain tokens like {sc} or {dc}. They are replaced with the
 // stitch's abbreviation in the reader's chosen terms (US or UK), so captions
@@ -1265,14 +1266,6 @@ const ALL = [
 
 /** All stitches, grouped by category in CATEGORIES order (stable within a category). */
 export const STITCHES = CATEGORIES.flatMap((c) => ALL.filter((st) => st.cat === c.id));
-
-export const BY_ID = Object.fromEntries(STITCHES.map((s) => [s.id, s]));
-
-/** Replace {id} tokens with abbreviations in the given terms ('us' | 'uk'). */
-export function fill(text, terms) {
-  if (!text) return text;
-  return text.replace(/\{(\w+)\}/g, (m, id) => (BY_ID[id] ? BY_ID[id][terms].abbr : m));
-}
 
 /** The steps a repeat step replays: the `back` steps before it, or `len` steps from `from`. */
 export function repeatGroup(stitch, i) {

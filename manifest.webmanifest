@@ -1,7 +1,7 @@
 {
-  "name": "Cozy Loops: Crochet Stitch Guide",
+  "name": "Cozy Loops: Stitch Guide",
   "short_name": "Cozy Loops",
-  "description": "Crochet stitch diagrams, chart symbols, animated how-tos and stitch heights. Works offline.",
+  "description": "Crochet, knitting and embroidery stitches with chart symbols, animated how-tos and tips. Works offline.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
