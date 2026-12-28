@@ -625,6 +625,26 @@ function sceneFor(stitch, fr, t) {
 }
 
 /**
+ * Several clips ({ dur, scene(t) }) played as one, sped up, with a counter for
+ * every groupLen of them. Returns the combined { dur, scene }.
+ */
+export function sequence(clips, groupLen, times, { word, counter = true, minSpeed = 1.7 } = {}) {
+  const total = clips.reduce((s, x) => s + x.dur, 0);
+  const speed = Math.max(minSpeed, total / 6500);
+  return {
+    dur: total / speed,
+    scene(t) {
+      let ms = clamp(t) * total;
+      let i = 0;
+      while (i < clips.length - 1 && ms > clips[i].dur) { ms -= clips[i].dur; i += 1; }
+      const sc = clips[i].scene(clamp(ms / clips[i].dur));
+      if (counter) sc.fx = (sc.fx || '') + G.counterMarkup(Math.floor(i / groupLen) + 1, times, word);
+      return sc;
+    },
+  };
+}
+
+/**
  * Frames for a stitch, one per step plus a final "done" frame. Each has
  * dur (ms) and scene(t). Repeat frames replay their sub-steps sped up.
  */
@@ -645,18 +665,7 @@ export function prepare(stitch) {
       fr.pre = state;
       fr.sub.forEach(annotate);
       fr.post = state;
-      const total = fr.sub.reduce((s, x) => s + x.dur, 0);
-      const speed = Math.max(1.7, total / 6500);
-      const iterations = fr.step.times;
-      fr.dur = total / speed;
-      fr.scene = (t) => {
-        let ms = clamp(t) * total;
-        let i = 0;
-        while (i < fr.sub.length - 1 && ms > fr.sub[i].dur) { ms -= fr.sub[i].dur; i += 1; }
-        const sc = fr.sub[i].scene(clamp(ms / fr.sub[i].dur));
-        sc.fx = (sc.fx || '') + G.counterMarkup(Math.floor(i / fr.groupLen) + 1, iterations);
-        return sc;
-      };
+      Object.assign(fr, sequence(fr.sub, fr.groupLen, fr.step.times));
     } else {
       annotate(fr);
     }

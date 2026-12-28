@@ -1,10 +1,12 @@
-import { STITCHES, CATEGORIES, BY_ID, fill, simulate } from './stitches.js';
+import { simulate } from './stitches.js';
+import { CRAFTS, CRAFT_BY_ID, BY_ID, fill } from './crafts.js';
 import { symbolSVG } from './symbols.js';
 import { createPlayer } from './steps.js';
 
 const main = document.getElementById('main');
 const state = {
   terms: localStorage.getItem('terms') === 'uk' ? 'uk' : 'us',
+  craft: CRAFT_BY_ID[localStorage.getItem('craft')] ? localStorage.getItem('craft') : 'crochet',
   query: '',
   cat: 'all',
 };
@@ -19,7 +21,7 @@ const store = {
 };
 const favs = new Set(store.get('favs', []).filter((id) => BY_ID[id]));
 let recent = store.get('recent', []).filter((id) => BY_ID[id]);
-const RECENT_MAX = 8;
+const RECENT_MAX = 8; // for each craft
 
 function toggleFav(id) {
   if (favs.has(id)) favs.delete(id); else favs.add(id);
@@ -27,7 +29,12 @@ function toggleFav(id) {
   return favs.has(id);
 }
 function noteRecent(id) {
-  recent = [id, ...recent.filter((x) => x !== id)].slice(0, RECENT_MAX);
+  const seen = {};
+  recent = [id, ...recent.filter((x) => x !== id)].filter((x) => {
+    const { craft } = BY_ID[x];
+    seen[craft] = (seen[craft] || 0) + 1;
+    return seen[craft] <= RECENT_MAX;
+  });
   store.set('recent', recent);
 }
 
@@ -35,7 +42,9 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const other = (t) => (t === 'us' ? 'uk' : 'us');
 const T = (t) => t.toUpperCase();
 
-function heightLabel(s) {
+/** The small label on a card: a crochet stitch's height, or what else sets a stitch apart. */
+function pillLabel(s) {
+  if (s.craft !== 'crochet') return s.pill || '';
   const h = s.facts.height;
   if (h == null) return '';
   if (h === 0) return 'flat';
@@ -51,8 +60,8 @@ function card(s) {
     <div class="card-sym">${symbolSVG(s.symbol)}${fav}</div>
     <div class="card-body">
       <h3>${esc(n.name)}</h3>
-      <p class="abbr">${esc(n.abbr)}</p>
-      ${heightLabel(s) ? `<span class="pill">${heightLabel(s)}</span>` : ''}
+      ${n.abbr ? `<p class="abbr">${esc(n.abbr)}</p>` : ''}
+      ${pillLabel(s) ? `<span class="pill">${pillLabel(s)}</span>` : ''}
     </div>
   </a>`;
 }
@@ -64,29 +73,30 @@ function matches(s, q) {
 }
 
 function viewList() {
-  const chips = [{ id: 'all', label: 'All' }, { id: 'fav', label: `${ICON_HEART} Favourites` }, ...CATEGORIES]
+  const craft = CRAFT_BY_ID[state.craft];
+  const chips = [{ id: 'all', label: 'All' }, { id: 'fav', label: `${ICON_HEART} Favourites` }, ...craft.categories]
     .map((c) => `<button class="chip" data-cat="${c.id}" aria-pressed="${state.cat === c.id}">${c.label}</button>`)
     .join('');
   main.innerHTML = `
     <section class="intro">
-      <h1>Crochet stitches</h1>
-      <p>Tap a stitch to see its chart symbol, an animated how-to, and how tall it is.</p>
+      <h1>${craft.title}</h1>
+      <p>${craft.intro}</p>
     </section>
     <div class="search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-      <input type="search" id="q" placeholder="Search stitches (e.g. dc, puff)" value="${esc(state.query)}" aria-label="Search stitches" autocomplete="off">
+      <input type="search" id="q" placeholder="${craft.search}" value="${esc(state.query)}" aria-label="Search stitches" autocomplete="off">
     </div>
     <div class="chips" role="group" aria-label="Filter by category">${chips}</div>
     <div id="results"></div>`;
 
   const inCat = (s) => state.cat === 'all' || (state.cat === 'fav' ? favs.has(s.id) : s.cat === state.cat);
   const renderResults = () => {
-    const list = STITCHES.filter((s) => inCat(s) && matches(s, state.query));
+    const list = craft.stitches.filter((s) => inCat(s) && matches(s, state.query));
     let empty = `<p class="empty">No stitches match “${esc(state.query)}”.</p>`;
-    if (state.cat === 'fav' && !favs.size) {
+    if (state.cat === 'fav' && !craft.stitches.some((s) => favs.has(s.id))) {
       empty = `<p class="empty">No favourites yet. Tap ${ICON_HEART} on a stitch’s page to keep it here.</p>`;
     }
-    const showRecent = recent.length && state.cat === 'all' && !state.query;
+    const showRecent = recent.some((id) => BY_ID[id].craft === state.craft) && state.cat === 'all' && !state.query;
     document.getElementById('results').innerHTML = (showRecent ? recentRow() : '') + (list.length
       ? `<div class="grid">${list.map(card).join('')}</div>`
       : empty);
@@ -105,7 +115,7 @@ function viewList() {
 }
 
 function recentRow() {
-  const items = recent.map((id) => {
+  const items = recent.filter((id) => BY_ID[id].craft === state.craft).map((id) => {
     const s = BY_ID[id];
     return `<a class="recent-item" href="#/stitch/${id}">${symbolSVG(s.symbol)}<span>${esc(s[state.terms].name)}</span></a>`;
   }).join('');
@@ -115,7 +125,17 @@ function recentRow() {
   </section>`;
 }
 
-function factRows(s, maxLoops) {
+function factRows(s) {
+  const t = state.terms;
+  const o = s[other(t)];
+  const rows = s.craft === 'crochet' ? crochetFacts(s) : s.facts.map(([k, v]) => [k, fill(v, t)]);
+  if (s.craft === 'crochet' || o.name !== s[t].name || o.abbr !== s[t].abbr) {
+    rows.push([`In ${T(other(t))} terms`, `${o.name} (${o.abbr})`]);
+  }
+  return rows.map(([k, v]) => `<div class="fact"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('');
+}
+
+function crochetFacts(s) {
   const f = s.facts;
   const t = state.terms;
   const rows = [];
@@ -126,11 +146,9 @@ function factRows(s, maxLoops) {
   }
   if (f.turningChain) rows.push(['Turning chain', fill(f.turningChain, t)]);
   if (f.yoBefore != null) rows.push(['Yarn overs before inserting hook', String(f.yoBefore)]);
-  rows.push(['Most loops on hook', String(maxLoops)]);
+  rows.push(['Most loops on hook', String(simulate(s).maxLoops)]);
   if (f.countChange) rows.push(['Stitch count', fill(f.countChange, t)]);
-  const o = s[other(t)];
-  rows.push([`In ${T(other(t))} terms`, `${o.name} (${o.abbr})`]);
-  return rows.map(([k, v]) => `<div class="fact"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('');
+  return rows;
 }
 
 function viewDetail(id) {
@@ -138,21 +156,20 @@ function viewDetail(id) {
   if (!s) { location.hash = '#/'; return; }
   const t = state.terms;
   const n = s[t];
-  const { maxLoops } = simulate(s);
   document.title = `${n.name} · Cozy Loops`;
   noteRecent(id);
   const favLabel = (on) => (on ? 'Remove from favourites' : 'Save to favourites');
 
   main.innerHTML = `
     <div class="detail-bar">
-      <a class="back" href="#/">${ICON_BACK} All stitches</a>
+      <a class="back" href="#/${s.craft}">${ICON_BACK} All ${CRAFT_BY_ID[s.craft].title.toLowerCase()}</a>
       <button class="fav-btn" aria-pressed="${favs.has(id)}" aria-label="${favLabel(favs.has(id))}">${ICON_HEART}<span>Favourite</span></button>
     </div>
     <header class="detail-head">
       <div class="detail-sym">${symbolSVG(s.symbol, { label: n.name })}</div>
       <div>
         <h1>${esc(n.name)}</h1>
-        <p class="abbr big">${esc(n.abbr)}${s.us.abbr !== s.uk.abbr ? ` <span class="muted">· ${T(t)} terms</span>` : ''}</p>
+        ${n.abbr ? `<p class="abbr big">${esc(n.abbr)}${s.us.abbr !== s.uk.abbr ? ` <span class="muted">· ${T(t)} terms</span>` : ''}</p>` : ''}
         <p class="summary">${esc(fill(s.summary, t))}</p>
       </div>
     </header>
@@ -173,7 +190,7 @@ function viewDetail(id) {
 
     <section class="panel">
       <h2>Stitch facts</h2>
-      <dl class="facts">${factRows(s, maxLoops)}</dl>
+      <dl class="facts">${factRows(s)}</dl>
     </section>
 
     ${s.tips?.length ? `<section class="panel tips">
@@ -206,40 +223,64 @@ function viewDetail(id) {
 
 function viewKey() {
   const t = state.terms;
-  document.title = 'Symbol key · Cozy Loops';
+  const craft = CRAFT_BY_ID[state.craft];
+  document.title = `${craft.label}: ${craft.key.tab.toLowerCase()} · Cozy Loops`;
   main.innerHTML = `
     <section class="intro">
-      <h1>Chart symbol key</h1>
-      <p>Symbols are drawn to scale, so taller symbols are taller stitches. Each slash across a post is one yarn over.</p>
+      <h1>${craft.key.title}</h1>
+      <p>${craft.key.intro}</p>
     </section>
     <div class="key">
-      ${STITCHES.map((s) => `<a class="key-item" href="#/stitch/${s.id}">
+      ${craft.stitches.map((s) => `<a class="key-item" href="#/stitch/${s.id}">
         ${symbolSVG(s.symbol)}
         <span class="key-name">${esc(s[t].name)}</span>
-        <span class="abbr">${esc(s[t].abbr)}</span>
+        ${s[t].abbr ? `<span class="abbr">${esc(s[t].abbr)}</span>` : ''}
       </a>`).join('')}
     </div>`;
 }
 
 // ---------- routing ----------
+//
+// #/<craft> and #/<craft>/key are a section's two tabs, #/stitch/<id> is a stitch.
+// #/ opens the section used last, and #/key is an old link to the crochet key.
+
+/** Open a craft's section, starting its list afresh if it's a different one. */
+function setCraft(id) {
+  if (id !== state.craft) Object.assign(state, { craft: id, query: '', cat: 'all' });
+  localStorage.setItem('craft', id);
+  const craft = CRAFT_BY_ID[id];
+  document.querySelectorAll('.crafts a').forEach((a) => a.setAttribute('aria-current', String(a.dataset.craft === id)));
+  document.getElementById('terms').hidden = !craft.terms;
+  const [list, key] = document.querySelectorAll('.tab');
+  list.href = `#/${id}`;
+  key.href = `#/${id}/key`;
+  key.textContent = craft.key.tab;
+}
 
 function route() {
   player?.stop();
   player = null;
   const hash = location.hash || '#/';
   const m = hash.match(/^#\/stitch\/(\w+)/);
-  document.title = 'Cozy Loops · Crochet stitch guide';
+  const stitch = m && BY_ID[m[1]];
+  const [, first, second] = hash.split('/');
+  const isKey = first === 'key' || second === 'key';
+  setCraft(stitch?.craft || CRAFT_BY_ID[first]?.id || (first === 'key' ? 'crochet' : state.craft));
+  document.title = `Cozy Loops · ${CRAFT_BY_ID[state.craft].title}`;
   if (m) viewDetail(m[1]);
-  else if (hash.startsWith('#/key')) viewKey();
+  else if (isKey) viewKey();
   else viewList();
   document.querySelectorAll('.tab').forEach((a) => {
-    const on = (a.dataset.route === 'key') === hash.startsWith('#/key');
+    const on = (a.dataset.route === 'key') === isKey;
     a.setAttribute('aria-current', on ? 'page' : 'false');
   });
   main.focus({ preventScroll: true });
 }
 
 window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); });
+
+document.querySelector('.crafts').innerHTML = CRAFTS
+  .map((c) => `<a href="#/${c.id}" data-craft="${c.id}">${c.label}</a>`).join('');
 
 // ---------- US / UK toggle ----------
 
