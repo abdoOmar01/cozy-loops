@@ -9,6 +9,7 @@
 // here turns the same scene into flat SVG, for devices without WebGL.
 
 import { glyph } from './symbols.js';
+import { clamp, lerp, mix, r, Rope, seg, smooth, soften, strand, track, upTo } from './yarn.js';
 
 export const W = 360;
 export const H = 240;
@@ -28,7 +29,6 @@ export const LAYOUTS = {
 };
 
 export const targetX = (at) => W / 2 + at * S;
-const r = (n) => Math.round(n * 10) / 10;
 
 // ---------- poses ----------
 //
@@ -48,8 +48,6 @@ export function toWorld(p, lx, ly) {
   const s = Math.sin(rad(p.a));
   return { x: p.x + lx * c - ly * s, y: p.y + lx * s + ly * c };
 }
-
-const lerp = (a, b, k) => a + (b - a) * k;
 
 /** A pose's depth; poses that don't set one rest just above the work. */
 export const depth = (p) => p.d3 || { x: p.x, y: p.y, z: -8, a: p.a, e: 20, off: 0 };
@@ -157,54 +155,75 @@ export function anchorPoint(stitch, at) {
 
 // ---------- foundations ----------
 
+// Everything here is drawn as strands of yarn: `cls` is their colour, 'wool' for the
+// work that's already there and 'new' for what this stitch makes or goes into.
+
+/** Yarn through points. */
+const yarn = (pts, cls = 'wool', opts) => strand(smooth(pts, 0, 4).pts, cls, opts);
+
+/** Points along an ellipse, from one angle to another (degrees, clockwise from the right). */
+const bow = (cx, cy, rx, ry, from, to, tilt = 0) => {
+  const n = Math.max(3, Math.ceil(Math.abs(to - from) / 24));
+  const [c, q] = [Math.cos(rad(tilt)), Math.sin(rad(tilt))];
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const a = rad(from + ((to - from) * i) / n);
+    const [x, y] = [Math.cos(a) * rx, Math.sin(a) * ry];
+    return [cx + x * c - y * q, cy + x * q + y * c];
+  });
+};
+/** A closed loop of yarn: the far side first, so the near side lies over it. */
+const oval = (cx, cy, rx, ry, cls, opts, tilt = 0) =>
+  yarn(bow(cx, cy, rx, ry, 180, 360, tilt), cls, opts) + yarn(bow(cx, cy, rx, ry, 0, 180, tilt), cls, opts);
+
+/** The top of a stitch: a back loop and a front loop, pinched at the left where the next one comes out. */
+const topLoop = (x, y, which) => (which === 'back'
+  ? [[x - 21, y + 1], [x - 12, y - 5], [x + 4, y - 7], [x + 17, y - 4], [x + 21, y + 1]]
+  : [[x - 21, y + 1], [x - 11, y + 6], [x + 4, y + 7], [x + 17, y + 5], [x + 21, y + 1]]);
+
 /** Half of a stitch top: its front loop (nearer you) or its back loop. */
-function halfLoop(x, top, which, cls = 'top target') {
-  return `<path class="${cls}" d="M${r(x - 20)},${top} A20,7 0 0 ${which === 'back' ? 1 : 0} ${r(x + 20)},${top}"/>`;
+const halfLoop = (x, top, which, cls = 'new') => yarn(topLoop(x, top, which), cls);
+
+/** The horizontal bar just below a stitch's top: the "third loop" of a {hdc}. */
+const thirdLoop = (x, top, cls = 'new') => yarn([[x - 17, top + 13], [x - 6, top + 18], [x + 6, top + 18], [x + 17, top + 13]], cls, { w: 4.4 });
+
+/** The body of a stitch: two strands that twist round each other. */
+function post(x, y, h, cls = 'wool') {
+  return yarn([[x + 7, y], [x + 5, y + h * 0.3], [x - 3, y + h * 0.7], [x - 5, y + h]], cls, { w: 7.4 })
+    + yarn([[x - 7, y], [x - 5, y + h * 0.3], [x + 3, y + h * 0.7], [x + 5, y + h]], cls, { w: 7.4 });
 }
 
 /**
  * A row of stitches seen from the front. `aim` says what is highlighted on a
  * post-stitch foundation: the post ('around') or the top ('insert').
  */
-/** The horizontal bar just below a stitch's top: the "third loop" of a {hdc}. */
-function thirdLoop(x, top, cls = 'top target thin') {
-  return `<path class="${cls}" d="M${r(x - 17)},${top + 14} Q${x},${top + 20} ${r(x + 17)},${top + 14}"/>`;
-}
-
 function rowFoundation(stitch, targets, aim = 'around', loop = null) {
   const f = stitch.foundation;
   if (f === 'rows') return rowsFoundation(targets);
-  const top = LAYOUTS[f].top;
+  const { top } = LAYOUTS[f];
   const tall = f === 'post';
   const only = loop || stitch.loopOnly;
-  let s = '';
-  for (let i = -2; i <= 2; i++) {
+  let posts = '';
+  let tops = '';
+  for (let i = -3; i <= 3; i++) {
     const x = targetX(i);
     const isT = targets.includes(i);
-    const postH = tall ? POST_H : 64;
     const topT = isT && (!tall || aim === 'insert') && !only;
-    s += `<rect class="post${isT && tall && aim !== 'insert' ? ' target' : ''}" x="${x - 8}" y="${top + 6}" width="16" height="${postH}" rx="7"/>`;
-    if (stitch.loopOnly === 'third') s += thirdLoop(x, top, isT ? 'top target thin' : 'top thin');
-    s += `<ellipse class="top${topT ? ' target' : ''}" cx="${x}" cy="${top}" rx="20" ry="7"/>`;
-    if (isT && (only === 'front' || only === 'back')) s += halfLoop(x, top, only);
+    posts += post(x, top + 5, tall ? POST_H + 24 : 84, isT && tall && aim !== 'insert' ? 'new' : 'wool');
+    if (stitch.loopOnly === 'third') tops += thirdLoop(x, top, isT ? 'new' : 'wool');
+    for (const half of ['back', 'front']) tops += halfLoop(x, top, half, topT || (isT && only === half) ? 'new' : 'wool');
   }
-  return s;
+  return posts + tops;
 }
 
 /** Two rows, for spike stitches: the hook goes into the lower row. */
 function rowsFoundation(targets) {
   const { top, below } = LAYOUTS.rows;
   let s = '';
-  for (let i = -2; i <= 2; i++) {
-    const x = targetX(i);
-    s += `<rect class="post" x="${x - 8}" y="${below + 6}" width="16" height="56" rx="7"/>`;
-    s += `<ellipse class="top${targets.includes(i) ? ' target' : ''}" cx="${x}" cy="${below}" rx="20" ry="7"/>`;
-  }
-  for (let i = -2; i <= 2; i++) {
-    const x = targetX(i);
-    s += `<rect class="post upper" x="${x - 8}" y="${top + 6}" width="16" height="${below - top - 14}" rx="7"/>`;
-    s += `<ellipse class="top" cx="${x}" cy="${top}" rx="20" ry="7"/>`;
-  }
+  const at = [-3, -2, -1, 0, 1, 2, 3];
+  for (const i of at) s += post(targetX(i), below + 5, 70);
+  for (const i of at) for (const half of ['back', 'front']) s += halfLoop(targetX(i), below, half, targets.includes(i) ? 'new' : 'wool');
+  for (const i of at) s += post(targetX(i), top + 5, below - top - 12);
+  for (const i of at) for (const half of ['back', 'front']) s += halfLoop(targetX(i), top, half, 'wool');
   return s;
 }
 
@@ -214,11 +233,14 @@ export function rowFront(stitch, at) {
   return { type: 'half', x: targetX(at), top: f === 'rows' ? LAYOUTS.rows.below : LAYOUTS[f].top, which: 'front' };
 }
 
-const postFront = (at) =>
-  `<rect class="post target" x="${targetX(at) - 8}" y="${LAYOUTS.post.top + 6}" width="16" height="${POST_H}" rx="7"/>`;
+const postFront = (at) => post(targetX(at), LAYOUTS.post.top + 5, POST_H + 24, 'new') + halfLoop(targetX(at), LAYOUTS.post.top, 'front', 'wool');
 
 /** Where the k-th chain from the hook sits in a foundation chain. */
 export const chainLinkPos = (k) => ({ x: 210 - k * 24, y: LAYOUTS.chain.top });
+
+/** One chain: a V lying on its side, its closed end tucked into the one before. */
+const link = (x, y, cls = 'wool') => yarn([[x + 13, y - 1], [x + 6, y - 6.5], [x - 5, y - 6], [x - 13, y]], cls)
+  + yarn([[x + 13, y + 1], [x + 6, y + 6.5], [x - 5, y + 6], [x - 13, y]], cls);
 
 /**
  * made: chains made so far; shift: 0..1 slide one link to the left.
@@ -229,11 +251,12 @@ function chainFoundation(made, shift = 0, base = []) {
   const x0 = 210 - shift * 24;
   let s = '';
   const leftEnd = made ? x0 - (made - 1) * 24 - 12 : 218;
-  s += `<path class="yarn tail" d="M${r(leftEnd)},${made ? y : y + 6} q-20,6 -34,26"/>`;
+  const y0 = made ? y : y + 6;
+  s += yarn([[leftEnd, y0], [leftEnd - 14, y0 + 5], [leftEnd - 25, y0 + 15], [leftEnd - 33, y0 + 34]], 'wool', { w: 4.4 });
   for (let k = made - 1; k >= 0; k--) {
-    s += `<ellipse class="chainlink" cx="${r(x0 - k * 24)}" cy="${y}" rx="12" ry="6.5"/>`;
+    s += link(x0 - k * 24, y);
   }
-  for (const p of base) s += `<ellipse class="chainlink" cx="${r(p.x)}" cy="${r(p.y)}" rx="12" ry="6.5"/>`;
+  for (const p of base) s += link(p.x, p.y);
   return s;
 }
 
@@ -244,84 +267,84 @@ function chainFoundation(made, shift = 0, base = []) {
 function ringFoundation({ radius = 36, draw = 1, sc = 0, pull = 0, highlight = false } = {}) {
   const cx = W / 2;
   const cy = LAYOUTS.ring.top;
-  const tailStart = { x: cx - radius * 0.55, y: cy + radius * 0.85 };
-  let s = `<path class="yarn tail" d="M${r(tailStart.x)},${r(tailStart.y)} q-30,${r(20 + pull * 6)} ${r(-80 - pull * 60)},${r(26 + pull * 10)}"/>`;
-  s += `<circle class="ring${highlight ? ' target' : ''}" cx="${cx}" cy="${cy}" r="${r(radius)}" pathLength="1"
-    style="stroke-dasharray:1;stroke-dashoffset:${r(1 - draw)}"/>`;
+  const cls = highlight ? 'new' : 'wool';
+  const tail = [cx - radius * 0.55, cy + radius * 0.85];
+  const end = [tail[0] - 80 - pull * 60, tail[1] + 26 + pull * 10];
+  // the tail comes out from under the ring, which is drawn closing over it
+  let s = draw > 0.05 ? yarn([tail, [tail[0] - 14, tail[1] + 12 + pull * 2], mix(tail, end, 0.55).map((v, i) => v + (i ? 9 - pull * 5 : 0)), end], 'wool', { op: clamp(draw * 4) }) : '';
+  const circle = smooth(bow(cx, cy, radius, radius, 122, 482), 0, 4).pts;
+  if (draw > 0.01) s += strand(upTo(circle, draw), cls, { w: 5.6 });
   for (let k = 0; k < sc; k++) {
     const ang = -Math.PI / 2 + (k / 6) * Math.PI * 2;
     const rr = radius + 13;
-    const px = r(cx + Math.cos(ang) * rr);
-    const py = r(cy + Math.sin(ang) * rr);
-    s += `<ellipse class="ringst" cx="${px}" cy="${py}" rx="9" ry="6" transform="rotate(${r((ang * 180) / Math.PI + 90)} ${px} ${py})"/>`;
+    s += oval(cx + Math.cos(ang) * rr, cy + Math.sin(ang) * rr, 9, 6, 'new', { w: 4 }, (ang * 180) / Math.PI + 90);
   }
   return s;
 }
 
 /** The part of the ring the hook passes under when it goes into the ring. */
-function ringFront() {
-  const cx = W / 2;
-  const cy = LAYOUTS.ring.top;
-  const p = (deg) => `${r(cx + Math.cos(rad(deg)) * 36)},${r(cy + Math.sin(rad(deg)) * 36)}`;
-  return `<path class="ring target" d="M${p(-70)} A36,36 0 0 1 ${p(20)}"/>`;
-}
+const ringFront = () => yarn(bow(W / 2, LAYOUTS.ring.top, 36, 36, -70, 20), 'new', { w: 5.6 });
 
 // ---------- finished stitches, air chains, strands ----------
 
 export const lerpPt = (p, q, k) => ({ x: lerp(p.x, q.x, k), y: lerp(p.y, q.y, k), z: lerp(p.z || 0, q.z || 0, k) });
 
 /** A small front strand drawn over the hook when it goes into a stitch top or a chain. */
-function pointFront(p, w) {
-  return `<path class="top target thin" d="M${r(p.x - w)},${r(p.y)} A${w},${r(w * 0.42)} 0 0 0 ${r(p.x + w)},${r(p.y)}"/>`;
-}
+const pointFront = (p, w) => yarn(bow(p.x, p.y, w, w * 0.45, 180, 0), 'new', { w: 4.4 });
 
 function builtShape(b, top) {
   const a0 = b.anchors[0];
+  const thin = { w: 4.4 };
+  const lean = (Math.atan2(top.x - a0.x, a0.y - top.y) * 180) / Math.PI;
+  const fanned = b.wide && b.wide < 10; // several from one place: each is slimmer
+  const cap = () => oval(top.x, top.y, fanned ? Math.max(6, b.wide * 0.8) : 10, fanned ? 3 : 4, 'new', fanned ? { w: 3.4 } : thin, b.anchors.length > 1 ? 0 : lean);
   switch (b.kind) {
     case 'slst':
-      return `<ellipse class="built-cap" cx="${r(a0.x)}" cy="${r(a0.y - 3)}" rx="9" ry="4"/>`;
-    case 'picot': {
-      let s = `<path class="built-link" d="M${r(a0.x)},${r(a0.y)} L${r(top.x)},${r(top.y + 8)}"/>`;
-      [-150, -90, -30].forEach((deg) => {
-        const a = (deg * Math.PI) / 180;
-        const cx = r(top.x + Math.cos(a) * 9);
-        const cy = r(top.y + Math.sin(a) * 9);
-        s += `<ellipse class="built-link" cx="${cx}" cy="${cy}" rx="6" ry="4" transform="rotate(${deg + 90} ${cx} ${cy})"/>`;
-      });
-      return s;
-    }
+      return oval(a0.x, a0.y - 3, 9, 4, 'new', thin);
+    case 'picot':
+      return yarn([[a0.x, a0.y], [lerp(a0.x, top.x, 0.5) + 2, lerp(a0.y, top.y + 8, 0.5)], [top.x, top.y + 8]], 'new', thin)
+        + [-150, -90, -30].map((deg) => oval(top.x + Math.cos(rad(deg)) * 9, top.y + Math.sin(rad(deg)) * 9, 6, 4, 'new', { w: 3.6 }, deg + 90)).join('');
     case 'cluster': {
-      const mx = (a0.x + top.x) / 2;
-      const my = (a0.y + top.y) / 2;
-      const len = Math.hypot(top.x - a0.x, top.y - a0.y);
-      const ang = (Math.atan2(top.x - a0.x, a0.y - top.y) * 180) / Math.PI;
-      return `<g transform="rotate(${r(ang)} ${r(mx)} ${r(my)})">
-        <ellipse class="built-body" cx="${r(mx)}" cy="${r(my)}" rx="13" ry="${r(len / 2)}"/>
-        <path class="built-rib" d="M${r(mx - 5)},${r(my - len / 2 + 5)} Q${r(mx - 9)},${r(my)} ${r(mx - 5)},${r(my + len / 2 - 5)}
-          M${r(mx + 5)},${r(my - len / 2 + 5)} Q${r(mx + 9)},${r(my)} ${r(mx + 5)},${r(my + len / 2 - 5)}"/>
-      </g><ellipse class="built-cap" cx="${r(top.x)}" cy="${r(top.y)}" rx="10" ry="4"/>`;
+      // strands gathered at both ends and puffed out in the middle, the outer ones behind
+      const at = (w, side) => {
+        const out = Math.sin(w * Math.PI) ** 0.8 * side;
+        const len = Math.hypot(top.x - a0.x, top.y - a0.y) || 1;
+        return [lerp(a0.x, top.x, w) + ((a0.y - top.y) / len) * out, lerp(a0.y, top.y, w) + ((top.x - a0.x) / len) * out];
+      };
+      return [-13, 13, -7.5, 7.5, 0].map((side) => yarn([0, 0.2, 0.5, 0.8, 1].map((w) => at(w, side)), 'new', { w: 6.4 })).join('') + cap();
     }
     case 'longloop': {
       // a long, open chain loop (Solomon's knot)
-      const mx = (a0.x + top.x) / 2;
-      return `<path class="built-link" d="M${r(a0.x - 3)},${r(a0.y)} Q${r(mx - 14)},${r((a0.y + top.y) / 2)} ${r(top.x)},${r(top.y)}
-        Q${r(mx + 12)},${r((a0.y + top.y) / 2)} ${r(a0.x + 3)},${r(a0.y)}"/>`;
+      const at = (w, side) => [lerp(a0.x, top.x, w) + side * Math.sin(w * Math.PI), lerp(a0.y, top.y, w)];
+      return yarn([0, 0.25, 0.6, 1].map((w) => at(w, -8)), 'new', thin) + yarn([0, 0.25, 0.6, 1].map((w) => at(w, 7)), 'new', thin);
     }
     case 'coil': {
       // a bullion: a straight roll of yarn wrapped round and round
-      const len = Math.hypot(top.x - a0.x, top.y - a0.y);
-      let wraps = '';
-      for (let k = 1; k < 8; k++) {
-        const y = a0.y - (len * k) / 8;
-        wraps += `M${r(a0.x - 8)},${r(y + 4)} L${r(a0.x + 8)},${r(y - 4)} `;
+      const n = 9;
+      let s = '';
+      for (let k = 0; k < n; k++) {
+        const [x, y] = [lerp(a0.x, top.x, (k + 0.5) / n), lerp(a0.y, top.y, (k + 0.5) / n)];
+        s += yarn([[x - 8, y + 3], [x - 3, y + 2], [x + 3, y - 2], [x + 8, y - 3]], 'new', { w: Math.max(3, Math.abs(top.y - a0.y) / n * 0.92) });
       }
-      return `<rect class="built-body" x="${r(a0.x - 9)}" y="${r(top.y)}" width="18" height="${r(len)}" rx="9"/>
-        <path class="built-rib" d="${wraps}"/>`;
+      return s;
     }
     default: {
-      const d = b.anchors.map((a) => `M${r(a.x)},${r(a.y)} L${r(top.x)},${r(top.y)}`).join(' ');
-      return `<path class="built-out" d="${d}"/><path class="built-in" d="${d}"/>
-        <ellipse class="built-cap" cx="${r(top.x)}" cy="${r(top.y)}" rx="10" ry="4"/>`;
+      let s = '';
+      for (const a of b.anchors) {
+        const len = Math.hypot(top.x - a.x, top.y - a.y) || 1;
+        const [nx, ny] = [(a.y - top.y) / len, (top.x - a.x) / len];
+        const w = fanned ? 3.6 : 5.6;
+        const [low, high] = fanned ? [1.4, 2.6] : [2.8, 4]; // how far the strands stand apart
+        const at = (u, side) => [lerp(a.x, top.x, u) + nx * side, lerp(a.y, top.y, u) + ny * side];
+        s += yarn([at(0, low), at(0.35, low), at(0.7, -low), at(1, -high)], 'new', { w }) + yarn([at(0, -low), at(0.35, -low), at(0.7, low), at(1, high)], 'new', { w });
+        // each yarn over leaves a slanted wrap across the post
+        const wraps = Math.max(0, Math.round(b.h || 1) - 2);
+        for (let k = 1; k <= wraps; k++) {
+          const u = 0.3 + (0.46 * k) / (wraps + 0.4);
+          s += yarn([at(u - 0.05, -2 * low), at(u, 0), at(u + 0.05, 2 * low)], 'new', { w: fanned ? 2.8 : 4 });
+        }
+      }
+      return s + cap();
     }
   }
 }
@@ -352,7 +375,7 @@ function airMarkup(st, count, op = 1) {
   let s = '';
   for (let k = 0; k < count; k++) {
     const p = airLinkPos(st, k);
-    s += `<ellipse class="airlink" cx="${r(p.x)}" cy="${r(p.y)}" rx="${rx}" ry="${ry}"/>`;
+    s += oval(p.x, p.y, rx, ry, 'new', { w: 4 });
   }
   return `<g opacity="${r(op)}">${s}</g>`;
 }
@@ -368,8 +391,8 @@ function strandsMarkup(n, gather, lastOp = 1) {
     const cy = yk - 3 - gather * (10 + k * 5);
     const op = k === n - 1 ? lastOp : 1;
     const drop = (1 - op) * -14;
-    s += `<path class="strand" opacity="${r(op)}" transform="translate(0 ${r(drop)})"
-      d="M${cx - 74},${top - 3} Q${cx - 38},${r(cy)} ${cx},${r(pinch)} Q${cx + 38},${r(cy)} ${cx + 74},${top - 3}"/>`;
+    const ys = [top - 3, lerp(top - 3, cy, 0.8), pinch, lerp(top - 3, cy, 0.8), top - 3];
+    s += yarn(ys.map((y, i) => [cx + (i - 2) * 37, y + drop]), 'new', { op, w: 4.6 });
   }
   return s;
 }
@@ -391,32 +414,25 @@ export function counterMarkup(i, n, word = 'Repeat') {
 
 // ---------- the hook and yarn ----------
 
+/** How each kind of loop is coloured; one being pulled off the hook stands out. */
+const KIND = { new: 'new', through: 'tail' };
+
+/** A loop on the hook, in hook coordinates: the half behind the shaft and the half in front. */
 function loopMarkup(l) {
-  const sc = l.scale ?? 1;
-  const op = l.op ?? 1;
-  const cls = `loop ${l.kind || 'plain'}`;
-  const rx = r(6 * sc);
-  const ry = r(14 * sc);
-  const s = r(l.s);
+  const size = l.scale ?? 1;
+  const cls = KIND[l.kind] || 'wool';
+  const [rx, ry] = [6 * size, 14 * size];
+  const opts = { op: l.op ?? 1, w: 4.6 };
+  // loops hang down a little
   return {
-    back: `<ellipse class="${cls}" cx="${s}" cy="0" rx="${rx}" ry="${ry}" opacity="${r(op)}"/>`,
-    front: `<path class="${cls}" opacity="${r(op)}" d="M${s},${-ry} A${rx},${ry} 0 0 1 ${s},${ry}"/>`,
+    back: yarn(bow(l.s, 1, rx, ry, 270, 90), cls, opts),
+    front: yarn(bow(l.s, 1, rx, ry, -90, 90), cls, opts),
   };
 }
 
-/** Yarn wrapping over the hook head at distance s along the shaft; p from 0 to 1. */
-function wrapMarkup(s, p) {
-  const back = Math.min(1, p * 2);
-  const front = Math.max(0, p * 2 - 1);
-  return {
-    back: `<path class="loop new" pathLength="1" style="stroke-dasharray:1;stroke-dashoffset:${r(1 - back)}"
-      d="M${s},14 A6,14 0 0 1 ${s},-14"/>`,
-    front: front > 0
-      ? `<path class="loop new" pathLength="1" style="stroke-dasharray:1;stroke-dashoffset:${r(1 - front)}"
-      d="M${s},-14 A6,14 0 0 1 ${s},14"/>`
-      : '',
-  };
-}
+// the hook, in its own coordinates: a throat to catch the yarn, a round shaft, a soft grip
+const HOOK_SHAPE = 'M150,-5 L20,-5 Q4,-6.6 -3,-4.6 Q-7.5,-2.6 -7,1.4 Q-6,6.4 0,6.6 Q4.6,6.4 7,3 Q9,0.2 13,0.6 Q20,2 30,5 L150,5 Z';
+const GRIP_SHAPE = 'M146,-4.6 Q154,-9.5 166,-9 Q184,-6.6 200,-8.4 L320,-9 Q330,-8 330,0 Q330,8 320,9 L200,8.4 Q184,6.6 166,9 Q154,9.5 146,4.6 Z';
 
 function hookMarkup(sc) {
   const p = sc.pose;
@@ -427,30 +443,50 @@ function hookMarkup(sc) {
     back += m.back;
     front += m.front;
   }
-  if (sc.wrap) {
-    const m = wrapMarkup(sc.wrap.s, sc.wrap.p);
-    back += m.back;
-    front += m.front;
-  }
   return `<g transform="translate(${r(p.x)} ${r(p.y)}) rotate(${r(p.a)})">
-    <g class="loops-back">${back}</g>
-    <line class="shaft" x1="10" y1="0" x2="340" y2="0"/>
-    <path class="tip" d="M12,-5.5 L2,-5.5 Q-5,-5.5 -5,0 Q-5,5.5 2,5.5 L4,5.5 L8,1 L13,1 Z"/>
-    <path class="throat" d="M4,5.5 L9,1"/>
-    <g class="loops-front">${front}</g>
+    ${back}
+    <path class="hook-body" d="${HOOK_SHAPE}"/>
+    <path class="needle-shade" d="M30,3.2H148"/><path class="needle-shine" d="M8,-2.6H146"/>
+    <path class="throat" d="M4,4.8 Q7.5,1 13,0.8"/>
+    <path class="grip" d="${GRIP_SHAPE}"/><path class="grip-line" d="M170,-4.6 Q184,-2.6 200,-4.2 L312,-4.6"/>
+    ${front}
   </g>`;
 }
 
-/** The working yarn, from the newest loop (or the ring) off to the ball. */
-function workingYarn(sc) {
-  let from;
-  if (sc.wrap) from = toWorld(sc.pose, sc.wrap.s, 14);
+/**
+ * Yarn going over the hook (wrap = { s, p }), in hook coordinates. It starts from the
+ * bottom of the last loop at `a`. The hand takes it round the tip of the hook, so it
+ * passes behind the shaft, over the top and down the front.
+ */
+function wrapYarn({ s, p }, a) {
+  const lead = track(p, [[0, a], [0.22, [4, 30]], [0.42, [-30, 8]], [0.6, [-9, -30]], [0.84, [s, -14.5]], [1, [s, -13]]]);
+  const c = seg(p, 0.38, 0.78); // closing on the shaft
+  const foot = mix(a, [s, 15], seg(p, 0.7, 1));
+  const mid = mix(mix(a, lead, 0.5), [s - 6, 1], c);
+  const e = seg(p, 0.7, 1); // coming down the front
+  const round = e > 0 ? upTo(smooth(bow(s, 1, 6, 14, -90, 90), 0, 4).pts, e) : [];
+  return { behind: [foot, mid], lead: [lead, ...round.slice(1)], bend: 1 - e, over: p > 0.35 };
+}
+
+/** The working yarn, from the newest loop (or the ring) off to the ball: the part behind the hook, and the rest. */
+function workingYarn(sc, wrap, cache, dt) {
+  let start;
+  const at = (q) => { const v = toWorld(sc.pose, q[0], q[1]); return [v.x, v.y]; };
+  if (wrap) start = [...wrap.behind, ...wrap.lead].map(at);
   else if (sc.loops.length) {
     const first = sc.loops.reduce((m, l) => (l.s < m.s ? l : m), sc.loops[0]);
-    from = toWorld(sc.pose, first.s, 14);
-  } else if (sc.yarnFrom) from = sc.yarnFrom;
-  else return '';
-  return `<path class="yarn working" d="M${r(from.x)},${r(from.y)} C${r(from.x + 24)},${r(from.y + 46)} ${r(BALL.x - 90)},${r(BALL.y + 8)} ${BALL.x},${BALL.y}"/>`;
+    start = [at([first.s, 15 * (first.scale ?? 1)])];
+  } else if (sc.yarnFrom) start = [[sc.yarnFrom.x, sc.yarnFrom.y]];
+  else { cache.rope = null; return { behind: '', tail: '' }; }
+  cache.rope ||= new Rope(15);
+  const rope = cache.rope.update(start.at(-1), [BALL.x, BALL.y], dt, { slack: 0.09, weight: 900 });
+  const line = smooth([...start, ...rope.slice(1)], 0, 4);
+  const look = { w: 4.6 };
+  if (!wrap) return { behind: '', tail: strand(line.pts, 'new', { ...look, shadow: true }) };
+  // held out in a loop by the fingers, so it bends round, not to a point
+  const cut = line.at[2];
+  const pts = wrap.bend > 0 ? soften(line.pts, cut, 1 + Math.round(8 * wrap.bend)) : line.pts;
+  return { behind: strand(pts.slice(0, cut + 1), 'new', look), tail: strand(pts.slice(cut), 'new', look) };
 }
 
 /** Two strands from each anchor up to the hook: the stitch being formed. */
@@ -460,18 +496,16 @@ function legsMarkup(sc) {
   const b = toWorld(sc.pose, LOOP_X0 + 5, 12);
   let s = '';
   for (const g of sc.legs) {
-    const midY = (g.y + a.y) / 2;
-    s += `<path d="M${r(g.x - 4)},${r(g.y)} C${r(g.x - 9)},${r(midY)} ${r(a.x - 6)},${r(a.y + 16)} ${r(a.x)},${r(a.y)}"/>`;
-    s += `<path d="M${r(g.x + 4)},${r(g.y)} C${r(g.x + 9)},${r(midY)} ${r(b.x + 6)},${r(b.y + 16)} ${r(b.x)},${r(b.y)}"/>`;
+    // drawn up from the work: slack at first, then taut against the hook
+    s += yarn([[g.x - 4, g.y], [lerp(g.x, a.x, 0.25) - 5, lerp(g.y, a.y, 0.4)], [lerp(g.x, a.x, 0.75) - 5, lerp(g.y, a.y, 0.8) + 4], [a.x, a.y]], 'new', { w: 4.4 });
+    s += yarn([[g.x + 4, g.y], [lerp(g.x, b.x, 0.25) + 5, lerp(g.y, b.y, 0.4)], [lerp(g.x, b.x, 0.75) + 5, lerp(g.y, b.y, 0.8) + 4], [b.x, b.y]], 'new', { w: 4.4 });
   }
   return `<g class="legs" opacity="${r(sc.legsOp ?? 1)}">${s}</g>`;
 }
 
 /** Loops that have come off the hook, drawn in world coordinates. */
 function freeMarkup(sc) {
-  return (sc.free || []).map((l) =>
-    `<ellipse class="loop ${l.kind || 'through'}" transform="translate(${r(l.x)} ${r(l.y)}) rotate(${r(l.a)})"
-      rx="${r(l.rx)}" ry="${r(l.ry)}" opacity="${r(l.op ?? 1)}"/>`).join('');
+  return (sc.free || []).map((l) => oval(l.x, l.y, l.rx, l.ry, KIND[l.kind] || 'tail', { op: l.op ?? 1, w: 4.4 }, l.a)).join('');
 }
 
 /** Turn a list of descriptors (a scene's `found` or `over`) into SVG. */
@@ -500,11 +534,17 @@ export function setLayer(svg, cache, cls, html) {
   svg.querySelector(`.L-${cls}`).innerHTML = html;
 }
 
-/** Render a scene into the player's SVG layers. */
-export function drawScene(svg, sc, cache) {
+/** Render a scene into the player's SVG layers. dt is the time since the last one, in seconds, if it's playing. */
+export function drawScene(svg, sc, cache, dt) {
+  let wrap = null;
+  if (sc.wrap) {
+    const first = sc.loops.length ? Math.min(...sc.loops.map((l) => l.s)) : sc.wrap.s;
+    wrap = wrapYarn(sc.wrap, [first, 15]);
+  }
+  const { behind, tail } = workingYarn(sc, wrap, cache, dt);
   setLayer(svg, cache, 'found', markup(sc.found, sc.stitch));
-  setLayer(svg, cache, 'back', freeMarkup(sc) + legsMarkup(sc) + workingYarn(sc));
-  setLayer(svg, cache, 'hook', sc.pose ? hookMarkup(sc) : '');
+  setLayer(svg, cache, 'back', freeMarkup(sc) + legsMarkup(sc) + behind + (wrap?.over ? '' : tail));
+  setLayer(svg, cache, 'hook', (sc.pose ? hookMarkup(sc) : '') + (wrap?.over ? tail : ''));
   setLayer(svg, cache, 'over', markup(sc.over, sc.stitch));
   drawOverlay(svg, sc, cache);
   svg.querySelector('.L-hook').classList.toggle('faded', !!sc.faded);
